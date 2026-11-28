@@ -3,9 +3,9 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TungoAI/.github/main/assets/logo02.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/TungoAI/.github/main/assets/logo03.svg" />
-  <img alt="Tungo AI" src="https://raw.githubusercontent.com/TungoAI/.github/main/assets/logo03.svg" width="240" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TungoAI/tungo-sdk-rust/main/.github/logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/TungoAI/tungo-sdk-rust/main/.github/logo.svg" />
+  <img alt="Tungo AI" src="https://raw.githubusercontent.com/TungoAI/tungo-sdk-rust/main/.github/logo.svg" width="240" />
 </picture>
 
 # Tungo SDK for Rust
@@ -18,7 +18,7 @@
 
 **English** · [Русский](https://github.com/TungoAI/tungo-sdk-rust/blob/main/README.ru.md) · [Қазақша](https://github.com/TungoAI/tungo-sdk-rust/blob/main/README.kk.md)
 
-[tungo.kz](https://tungo.kz) · [Quick start](#quick-start) · [API reference](#api-reference) · [Changelog](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md) · [Issues](https://github.com/TungoAI/tungo-sdk-rust/issues)
+[tungo.kz](https://tungo.kz) · [Quick start](#quick-start) · [API reference](#api-reference) · [Changelog](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md) · [Support](https://app.tungo.kz)
 
 </div>
 
@@ -38,7 +38,7 @@ Add the crate and a Tokio runtime to `Cargo.toml`:
 
 ```toml
 [dependencies]
-tungo-sdk = "1.0"
+tungo-sdk = "2.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -323,6 +323,41 @@ async fn main() -> tungo_sdk::Result<()> {
 
 `chat().list_events`, `feed().list_events` and `batches().list_events` return the same kind of stream. Heart-beats are skipped; `into_raw()` gives the raw server-sent events. A stream has no total timeout: it fails with `Error::Timeout` when no bytes arrive for 120 s (`stream_idle_timeout` on the builder or in the request options). An event type this version does not know arrives as `ChatEvent::Unknown` with its raw JSON, and so does an event that lacks a property its type requires. `accumulate()` fails with `Error::Decode` when the stream ends before its `done` event (a partial text is never returned as the answer) and skips an event it cannot decode (`ChatTurn::skipped_events`). A successful response that is not `text/event-stream` is an `Error::Decode` as well. The exception is a finished chat turn that the API replays for a repeated `Idempotency-Key` (`application/json` with `Idempotent-Replayed: true`): its stored result arrives as the events of that turn, ending with `next` (follow-ups and the next action, when it has them) and `done`.
 
+## File downloads
+
+The operations that answer with a file (`chat.download_file` for the Excel, Word, PDF and CSV files the AI built, `proposals.export` and `batches.export` as xlsx, csv or pdf) return the downloaded file: its bytes, the file name from the `Content-Disposition` header (the UTF-8 `filename*` when present, otherwise `filename`; none when the server sent no name) and the `Content-Type`. The whole file is read into memory. Errors, retries and timeouts are the same as for every other request. The file name is the server's suggestion, not a safe path: do not use it to build one unchecked.
+
+```rust,no_run
+use tungo_sdk::resources::ProposalsExportParams;
+use tungo_sdk::types::GetCompanyProposalExportFormat;
+use tungo_sdk::Tungo;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = Tungo::from_env()?;
+    let params = ProposalsExportParams::new().format(GetCompanyProposalExportFormat::Pdf);
+    let file = client.proposals().export("pr_...", &params).await?;
+
+    // The name is the server's suggestion: keep only its last component.
+    let name = file
+        .filename
+        .as_deref()
+        .and_then(|name| std::path::Path::new(name).file_name())
+        .and_then(|name| name.to_str())
+        .unwrap_or("proposal.pdf");
+    std::fs::write(name, &file.content)?;
+    println!(
+        "{name}: {} bytes of {:?} (request {:?})",
+        file.content.len(),
+        file.content_type,
+        file.request_id()
+    );
+    Ok(())
+}
+```
+
+The download methods return `Response<DownloadedFile>`: it dereferences to the file (`content: Vec<u8>`, `filename` and `content_type` as `Option<String>`) and carries the status, the headers and `request_id()` like every other response. They send `Accept: */*`; an error answer is the usual `Error::Api`. `download::filename_from_content_disposition` is the parser of the file name; `Tungo::execute_download` downloads with a `Request` of your own.
+
 ## Webhooks
 
 Outgoing webhooks are signed according to the Standard Webhooks specification (Svix). The verify helper takes the raw request body and the headers (`webhook-*` or `svix-*`), checks the HMAC-SHA256 signature in constant time and the timestamp within 300 s of the system clock, and returns the typed event. Any problem is reported as a webhook verification error. If no secret is passed, the client's webhook secret is used.
@@ -419,29 +454,27 @@ async fn main() -> tungo_sdk::Result<()> {
 
 ## Examples
 
-The programs shown above are in [`examples/`](examples): `config`, `errors`, `money`, `pagination`, `quickstart`, `retries`, `streaming`, `webhooks`. Run one with `cargo run --example money`; the others need `TUNGO_API_KEY`.
+The programs shown above are in [`examples/`](https://github.com/TungoAI/tungo-sdk-rust/blob/main/examples): `config`, `download`, `errors`, `money`, `pagination`, `quickstart`, `retries`, `streaming`, `webhooks`. Run one with `cargo run --example money`; the others need `TUNGO_API_KEY`.
 
 ## API reference
 
-Generated from the Tungo Platform API contract: **15 resources, 100 methods, 22 webhook event types**.
+Generated from the Tungo Platform API contract: **13 resources, 83 methods, 20 webhook event types**.
 
 | Resource | Description | Methods |
 | --- | --- | --- |
-| `client.workspaces()` | Organisations (workspaces) the API key can access | `list` |
+| `client.workspaces()` | Organisations (workspaces) the API key can access, and the platform balance | `list` · `get_balance` |
 | `client.companies()` | Companies of an organisation and their profiles | `list` · `get` |
-| `client.platform()` | Platform balance, ledger, usage reports, limits, audit log and model rates | `list_usage_rates` · `get_account` · `get_audit / get_audit_all` · `get_ledger / get_ledger_all` · `list_limits` · `list_requests / list_requests_all` · `get_usage` |
-| `client.api_keys()` | The current API key and its usage statistics | `get_current` · `get_current_usage` · `get_usage` |
-| `client.webhooks()` | Outgoing webhooks of an organisation (Svix): endpoints, event catalogue, deliveries and signature check | `list_endpoints / list_endpoints_all` · `create_endpoint` · `get_endpoint` · `update_endpoint` · `delete_endpoint` · `list_endpoint_attempts / list_endpoint_attempts_all` · `rotate_endpoint_secret` · `test_endpoint` · `list_event_types` · `list_messages / list_messages_all` · `list_message_attempts / list_message_attempts_all` · `resend_message` · `get_usage` |
-| `client.chat()` | Conversations with the AI accountant: questions, streaming chat (SSE), token counting and history | `list / list_all` · `create / create_stream` · `count_tokens` · `list_files / list_files_all` · `list_mentions` · `get_rating_options` · `list_suggestions` · `create_upload` · `delete_upload` · `put_upload_part` · `get` · `update` · `delete` · `answer / answer_stream` · `list_events` · `rate_message` · `delete_message_rating` · `rate` · `dismiss_rating` · `stop` · `translate_thinking` |
-| `client.proposals()` | Documents proposed by the AI accountant: review, approval for posting to 1C, and rejection | `list / list_all` · `approve_batch` · `get` · `approve` · `reject` · `request_approval` |
+| `client.api_keys()` | The current API key: permissions, expiry, spend this month and why calls would be refused | `get_current` |
+| `client.webhooks()` | Outgoing webhooks of an organisation (Svix): endpoints, event catalogue, deliveries and signature check | `list_endpoints / list_endpoints_all` · `create_endpoint` · `get_endpoint` · `update_endpoint` · `delete_endpoint` · `list_endpoint_attempts / list_endpoint_attempts_all` · `rotate_endpoint_secret` · `test_endpoint` · `list_event_types` · `list_messages / list_messages_all` · `list_message_attempts / list_message_attempts_all` · `resend_message` |
+| `client.chat()` | Conversations with the AI accountant: questions, streaming chat (SSE), token counting and history | `list / list_all` · `create / create_stream` · `count_tokens` · `list_files / list_files_all` · `create_upload` · `delete_upload` · `put_upload_part` · `get` · `delete` · `answer / answer_stream` · `list_events` · `download_file` · `stop` |
+| `client.proposals()` | Documents proposed by the AI accountant: review, approval for posting to 1C, and rejection | `list / list_all` · `approve_batch` · `get` · `approve` · `export` · `reject` · `request_approval` |
 | `client.feed()` | The company's feed of events and proposals (pages and a live SSE stream) | `get / get_all` · `list_events` |
-| `client.batches()` | Processing batches for bank statements, incoming e-invoices and DirectBank | `list / list_all` · `create_bank_statement` · `create_esf_purchases` · `get` · `list_events` · `stop` · `get_summary` · `list_statements / list_statements_all` · `poll_directbank` |
+| `client.batches()` | Processing batches for bank statements, incoming e-invoices and DirectBank | `list / list_all` · `create_bank_statement` · `create_esf_purchases` · `get` · `list_events` · `export` · `stop` · `get_summary` · `list_statements / list_statements_all` · `poll_directbank` |
 | `client.esf()` | Incoming and outgoing electronic invoices (the ESF system) | `get_incoming / get_incoming_all` · `get_outgoing / get_outgoing_all` |
 | `client.forms()` | Tax forms (FNO 100.00 and others): building, ISNA checks and data gaps | `list` · `build` · `list_data_gaps` · `get_isna` · `list_notes` |
 | `client.onec()` | Status of the company's connection to its 1C database | `get_status` |
-| `client.automations()` | Company automations: incoming hooks, scenarios, step chains, runs and the AI autonomy level | `post_hook` · `list_hooks` · `create_hook` · `get_hook` · `update_hook` · `delete_hook` · `rotate_hook` · `test_hook` · `list_runs / list_runs_all` · `get_run` · `cancel_run` · `retry_run` · `list_scenarios` · `create_scenario` · `get_scenario` · `put_scenario` · `update_scenario` · `delete_scenario` · `run_scenario` · `get_state` · `put_state` · `get_autonomy` · `put_autonomy` |
+| `client.automations()` | Company automations: incoming hooks, scenarios, step chains, runs and the AI autonomy level | `post_hook` · `list_hooks` · `create_hook` · `get_hook` · `update_hook` · `delete_hook` · `rotate_hook` · `test_hook` · `list_runs / list_runs_all` · `get_run` · `cancel_run` · `retry_run` · `list_scenarios` · `create_scenario` · `get_scenario` · `put_scenario` · `update_scenario` · `delete_scenario` · `run_scenario` · `get_state` · `put_state` · `get_autonomy` |
 | `client.verification()` | Public verification of the electronic signature of Tungo documents: by code, by file, by QR block, and the signing keys (no API key needed) | `list_keys` · `verify_qr` · `get` · `check` |
-| `client.releases()` | Public list of downloads: the 1C extension and Tungo Connector (no API key needed) | `list` |
 
 ## Other SDKs
 
@@ -451,7 +484,7 @@ The same API is available in ten languages. All SDKs are generated from one cont
 | --- | --- | --- |
 | TypeScript | [tungo-sdk-typescript](https://github.com/TungoAI/tungo-sdk-typescript) | `@tungoai/sdk` |
 | Python | [tungo-sdk-python](https://github.com/TungoAI/tungo-sdk-python) | `tungoai` |
-| Go | [tungo-sdk-go](https://github.com/TungoAI/tungo-sdk-go) | `github.com/TungoAI/tungo-sdk-go` |
+| Go | [tungo-sdk-go](https://github.com/TungoAI/tungo-sdk-go) | `github.com/TungoAI/tungo-sdk-go/v2` |
 | **Rust** | [tungo-sdk-rust](https://github.com/TungoAI/tungo-sdk-rust) | `tungo-sdk` |
 | PHP | [tungo-sdk-php](https://github.com/TungoAI/tungo-sdk-php) | `tungo/sdk` |
 | Java | [tungo-sdk-java](https://github.com/TungoAI/tungo-sdk-java) | `kz.tungo:tungo-sdk` |
@@ -462,9 +495,9 @@ The same API is available in ten languages. All SDKs are generated from one cont
 
 ## Versioning and support
 
-This library follows [Semantic Versioning](https://semver.org/). Minor and patch releases are backwards compatible: the API grows by additions, and a field or method that is to go away is first marked deprecated and kept for at least six months. Breaking changes come only in a new major version and are listed, with migration notes, in the [changelog](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md). This README describes version 1.0.0.
+This library follows [Semantic Versioning](https://semver.org/). Minor and patch releases are backwards compatible: the API grows by additions, and a field or method that is to go away is first marked deprecated and kept for at least six months. Breaking changes come only in a new major version and are listed, with migration notes, in the [changelog](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md). This README describes version 2.0.0.
 
-The code is generated: please report problems and ideas in the [issue tracker](https://github.com/TungoAI/tungo-sdk-rust/issues) rather than opening pull requests against generated files. To report a vulnerability, follow the [security policy](https://github.com/TungoAI/tungo-sdk-rust/blob/main/SECURITY.md).
+Questions and problems go to support in the [Tungo personal cabinet](https://app.tungo.kz). The code is generated from the API contract and a change to a generated file is overwritten by the next generation, so describe the change you need in your request rather than opening a pull request. To report a vulnerability, follow the [security policy](https://github.com/TungoAI/tungo-sdk-rust/blob/main/SECURITY.md).
 
 ## License
 

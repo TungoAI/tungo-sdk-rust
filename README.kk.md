@@ -3,9 +3,9 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TungoAI/.github/main/assets/logo02.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/TungoAI/.github/main/assets/logo03.svg" />
-  <img alt="Tungo AI" src="https://raw.githubusercontent.com/TungoAI/.github/main/assets/logo03.svg" width="240" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TungoAI/tungo-sdk-rust/main/.github/logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/TungoAI/tungo-sdk-rust/main/.github/logo.svg" />
+  <img alt="Tungo AI" src="https://raw.githubusercontent.com/TungoAI/tungo-sdk-rust/main/.github/logo.svg" width="240" />
 </picture>
 
 # Rust үшін Tungo SDK
@@ -18,7 +18,7 @@
 
 [English](https://github.com/TungoAI/tungo-sdk-rust/blob/main/README.md) · [Русский](https://github.com/TungoAI/tungo-sdk-rust/blob/main/README.ru.md) · **Қазақша**
 
-[tungo.kz](https://tungo.kz) · [Жылдам бастау](#жылдам-бастау) · [API анықтамалығы](#api-анықтамалығы) · [Өзгерістер тарихы](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md) · [Өтініштер](https://github.com/TungoAI/tungo-sdk-rust/issues)
+[tungo.kz](https://tungo.kz) · [Жылдам бастау](#жылдам-бастау) · [API анықтамалығы](#api-анықтамалығы) · [Өзгерістер тарихы](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md) · [Қолдау](https://app.tungo.kz)
 
 </div>
 
@@ -28,19 +28,27 @@ Tungo платформасының API-іне (`https://api.tungo.kz`) арна�
 
 Кітапхана API-дің OpenAPI келісімшартынан жасалады, сондықтан оның әдістері мен модельдері өзі жиналған келісімшартқа әрдайым сәйкес келеді.
 
-> Тек осы тілге қатысты ескертпелері бар толық нұсқа — [ағылшынша README](https://github.com/TungoAI/tungo-sdk-rust/blob/main/README.md) файлында.
-
 ## Талаптар
 
-Қолдау көрсетілетін нұсқалар мен тәуелділіктер [ағылшынша README](https://github.com/TungoAI/tungo-sdk-rust/blob/main/README.md#requirements) файлында келтірілген.
+Rust 1.86 немесе одан жаңа нұсқа және уақыт драйвері қосылған [Tokio](https://tokio.rs) орындау ортасы (`#[tokio::main]` оны қосады). Клиент асинхронды және [reqwest](https://docs.rs/reqwest) (әдепкі бойынша TLS rustls арқылы), serde және thiserror негізінде құрылған.
 
 ## Орнату
 
+Crate-ті және Tokio орындау ортасын `Cargo.toml` файлына қосыңыз:
+
 ```toml
 [dependencies]
-tungo-sdk = "1.0"
+tungo-sdk = "2.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
+
+Cargo мүмкіндіктері (features):
+
+| Мүмкіндік (feature) | Әдепкі | Әсері |
+| --- | --- | --- |
+| `rustls-tls` | иә | rustls арқылы TLS |
+| `native-tls` | жоқ | платформаның төл кітапханасы арқылы TLS; оны `default-features = false` баптауымен бірге қолданыңыз |
+| `rust_decimal` | жоқ | `rust_decimal::Decimal` үшін `money::to_tiyn_decimal` және `money::to_decimal` |
 
 ## Жылдам бастау
 
@@ -132,6 +140,14 @@ async fn main() -> tungo_sdk::Result<()> {
 }
 ```
 
+Компания мен ұйым деңгейіндегі операциялар компания мен ұйымды клиенттен (құрастырушыдағы `company_id`, `workspace_id`) немесе сұрау параметрлерінен алады, сондықтан оларды әр шақыруда қайталаудың қажеті жоқ. `Tungo` — `Clone + Send + Sync`; оның `Debug` шығысында API кілті немесе вебхук құпиясы ешқашан болмайды, ал `RequestOptions` үшін `Debug` тақырып атауларын олардың мәндерінсіз шығарады.
+
+**Өз HTTP-клиентіңіз.** `http_client_builder` параметріне `reqwest::ClientBuilder` беріңіз: SDK клиентті жинамас бұрын қайта бағыттауды өшіреді, сондықтан API кілті (reqwest қайта бағыттау кезінде сақтап қалатын жеке тақырып) басқа хостқа ешқашан жіберілмейді. Оның орнына `http_client` параметріне дайын `reqwest::Client` берсеңіз, оны `.redirect(reqwest::redirect::Policy::none())` арқылы жинаңыз; бәрібір басқа көзден (origin) келген жауап `Error::Config` қатесімен аяқталып, қабылданбай тасталады, ал бұл жағдайда кілт жария болып қалған деп есептелуі тиіс.
+
+**Идемпотенттік кілттері.** Сұрау параметрлеріндегі `idempotency_key` бір сұрауға ғана тиесілі: `with_options` қайтарған клиент оны `Idempotency-Key` тақырыбын қабылдайтын алғашқы операциямен жібереді, ал екінші операцияны `Error::Validation` қатесімен қабылдамайды. Бұл тақырыпты қабылдамайтын операциялар (барлық `GET`) оны ешқашан алып жүрмейді. Сұрауды сол кілтпен қайталау үшін `with_options` әдісін қайта шақырыңыз.
+
+**Декодтау.** Келісімшарт талап ететін өріс жауапта міндетті түрде болуы керек: `{}` нөлдер мен бос жолдармен толтырылған модель емес, `Error::Decode` қатесі болады. Міндетті емес өрістер — `Option` түрлері. Операцияның міндетті емес параметрлері (`...Params`) `#[non_exhaustive]` деп белгіленген: оларды `Default::default()` немесе `new()` және сеттер әдістері арқылы құрыңыз.
+
 ## Қателер
 
 Кез келген ақау — SDK-ның негізгі қатесінің ішкі түрі. HTTP қатесі бар жауап API қатесіне айналады: оның түрі жауап денесіндегі `error.type` өрісі бойынша, ал дене API-дің стандартты қатесі болмаса, HTTP күйі бойынша таңдалады:
@@ -188,6 +204,8 @@ async fn main() -> tungo_sdk::Result<()> {
 }
 ```
 
+`Error` — thiserror көмегімен құрылған `#[non_exhaustive]` enum; негізгі транспорт не декодтау қатесі `std::error::Error::source` арқылы қолжетімді. `Error::status()`, `Error::request_id()` және `Error::kind()` ортақ өрістерді үлгімен салыстырусыз оқиды.
+
 ## Қайталаулар және күту уақыты
 
 Сұрау байланыс қателерінде, күту уақыты біткенде және 408, 429, 500, 502, 503, 504 күйлерінде 2 ретке дейін қайталанады (барлығы 3 әрекет), бірақ тек қайталау қауіпсіз болғанда: `GET`, `HEAD`, `PUT` және `DELETE` сұраулары, сондай-ақ келісімшарты `Idempotency-Key` тақырыбын жариялайтын операциялардың `POST` пен `PATCH` сұраулары. Олар үшін SDK кездейсоқ кілтті өзі жасап, оны барлық әрекетте қолданады; өз кілтіңізді беруге болады. Басқа операциялар кілтті, тіпті берілгенін де, жібермейді: API оны онда ескермейді.
@@ -224,6 +242,8 @@ async fn main() -> tungo_sdk::Result<()> {
 }
 ```
 
+Саясаттың өзі `retry` модулінде ашық қолжетімді (`is_retryable_status`, `backoff_delay`, `parse_retry_after`). Нөлдік немесе өткен уақытты көрсететін `Retry-After` SDK-ны бірден қайталауға мәжбүрлемейді: кәдімгі кідіріс қолданылады.
+
 ## Беттеп шығару
 
 Тізімдер курсор арқылы беріледі (`{ data, next_cursor }`). Қарапайым әдіс бір типтелген бетті қайтарады: ол келесі беттің бар-жоғын біледі және оны сұрай алады. Автоматты парақтайтын нұсқа — жалқау итератор: келесі бетті тек қажет болғанда сұрайды, сүзгілеріңізді сақтайды және сіз аралауды тоқтатқан бойда сұрауды доғарады.
@@ -252,6 +272,8 @@ async fn main() -> tungo_sdk::Result<()> {
     Ok(())
 }
 ```
+
+`Page<P>` бет моделіне дереференцияланады, сондықтан API `data` жанына қосатын өрістер (жиынтықтар, есептегіштер) тікелей оқылады. Сервер бұрын қайтарған курсорды (ұзынырақ циклде де) қайта қайтарса, итерация шексіз айналмай, `Error::Pagination` қатесімен тоқтайды.
 
 ## Ағынды беру
 
@@ -299,6 +321,43 @@ async fn main() -> tungo_sdk::Result<()> {
 }
 ```
 
+`chat().list_events`, `feed().list_events` және `batches().list_events` бірдей ағын түрін қайтарады. Heart-beat сигналдары өткізіп жіберіледі; `into_raw()` бастапқы server-sent оқиғаларын береді. Ағынның жалпы күту уақыты жоқ: 120 с бойы ешбір байт келмесе, ол `Error::Timeout` қатесімен аяқталады (құрастырушыдағы немесе сұрау параметрлеріндегі `stream_idle_timeout`). Осы нұсқа білмейтін оқиға түрі бастапқы JSON-ымен бірге `ChatEvent::Unknown` ретінде келеді; өз түрі талап ететін қасиеті жоқ оқиға да солай келеді. Ағын `done` оқиғасына жетпей аяқталса, `accumulate()` `Error::Decode` қатесімен аяқталады (жартылай мәтін ешқашан жауап ретінде қайтарылмайды) және өзі декодтай алмайтын оқиғаны өткізіп жібереді (`ChatTurn::skipped_events`). `text/event-stream` емес сәтті жауап та `Error::Decode` болады. Ерекше жағдай — API қайталанған `Idempotency-Key` үшін қайта беретін аяқталған чат айналымы (`Idempotent-Replayed: true` тақырыбы бар `application/json`): оның сақталған нәтижесі сол айналымның оқиғалары ретінде келеді де, `next` (бар болса, жалғастыру сұрақтары мен келесі әрекет) және `done` оқиғаларымен аяқталады.
+
+## Файлдарды жүктеп алу
+
+Файлмен жауап беретін операциялар (`chat.download_file` — ЖИ жинаған Excel, Word, PDF және CSV файлдары; `proposals.export` және `batches.export` — xlsx, csv немесе pdf) жүктелген файлды қайтарады: оның байттарын, `Content-Disposition` тақырыбындағы файл атауын (бар болса UTF-8 `filename*`, әйтпесе `filename`; сервер атау жібермесе, атау болмайды) және `Content-Type`. Файл толығымен жадқа оқылады. Қателер, қайталаулар және күту уақыты басқа сұраулардағыдай. Файл атауы — сервердің ұсынысы, қауіпсіз жол емес: одан тексерусіз жол құрастырмаңыз.
+
+```rust,no_run
+use tungo_sdk::resources::ProposalsExportParams;
+use tungo_sdk::types::GetCompanyProposalExportFormat;
+use tungo_sdk::Tungo;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = Tungo::from_env()?;
+    let params = ProposalsExportParams::new().format(GetCompanyProposalExportFormat::Pdf);
+    let file = client.proposals().export("pr_...", &params).await?;
+
+    // The name is the server's suggestion: keep only its last component.
+    let name = file
+        .filename
+        .as_deref()
+        .and_then(|name| std::path::Path::new(name).file_name())
+        .and_then(|name| name.to_str())
+        .unwrap_or("proposal.pdf");
+    std::fs::write(name, &file.content)?;
+    println!(
+        "{name}: {} bytes of {:?} (request {:?})",
+        file.content.len(),
+        file.content_type,
+        file.request_id()
+    );
+    Ok(())
+}
+```
+
+Жүктеп алу әдістері `Response<DownloadedFile>` қайтарады: ол файлға сілтеме ретінде ашылады (`content: Vec<u8>`, `filename` және `content_type` — `Option<String>` түрінде) және басқа кез келген жауап сияқты күйді, тақырыптарды және `request_id()` мәнін береді. Олар `Accept: */*` жібереді; қате жауабы — әдеттегі `Error::Api`. `download::filename_from_content_disposition` файл атауын талдайды; `Tungo::execute_download` файлды өзіңіз құрған `Request` арқылы жүктеп алады.
+
 ## Вебхуктар
 
 Шығыс вебхуктарға Standard Webhooks (Svix) ерекшелігі бойынша қол қойылады. Тексеру функциясы сұраудың бастапқы денесі мен тақырыптарын (`webhook-*` немесе `svix-*`) қабылдайды, HMAC-SHA256 қолтаңбасын тұрақты уақытта, ал уақыт белгісін жүйелік сағаттан 300 с шегінде тексереді де, типтелген оқиғаны қайтарады. Кез келген мәселе вебхукты тексеру қатесі ретінде хабарланады. Құпия берілмесе, клиенттің вебхук құпиясы қолданылады.
@@ -344,6 +403,8 @@ async fn main() -> tungo_sdk::Result<()> {
 }
 ```
 
+`webhooks::WebhookVerifier` анық берілген құпиямен, өзіңіз таңдаған рұқсат етілген ауытқумен немесе бекітілген сағатпен (тестілер үшін) тексереді; `webhooks::verify_hook_signature` қабылдаушы жақта кіріс хуктың `X-Signature` қолтаңбасын тексереді. `client.automations().post_hook(token, payload)` — `client.send_hook(token, payload)` шақыруымен бірдей шақыру.
+
 ## Ақша
 
 API сомаларды тиынмен (теңгенің 1/100 бөлігі) 64 биттік бүтін сандар түрінде береді. Ақша функциялары ондық жолдар мен дәл ондық мәндерді бөлшек сандардың қателігінсіз тиынға айналдырады, жартыны нөлден әрі қарай дөңгелектейді (`"1.005"` → `101`) және тиынды көрсету үшін пішімдейді (`4500000` → `45 000,00 ₸`). Жарамсыз енгізу типтелген қате тудырады.
@@ -370,27 +431,50 @@ fn main() -> Result<(), tungo_sdk::MoneyError> {
 }
 ```
 
+`TungoMoney` дәл сол функцияларды басқа Tungo SDK-лар қолданатын атаумен байланысты функциялар (associated functions) ретінде ұсынады.
+
+## Ұзақ операциялар
+
+`wait_for_run`, `run_scenario_and_wait` және `wait_for_batch` іске қосу немесе бума соңғы күйге жеткенше мезгіл-мезгіл сұрау жіберіп тұрады. Аралық 1 с-тан басталып, 5 с-қа дейін өседі; мерзім (әдепкі бойынша 10 минут) бұрын өтсе, олар `Error::Timeout` қатесімен аяқталады. Осы нұсқа білмейтін күй қайта сұралады; күйі жоқ (немесе бума үшін `running` жалаушасы жоқ) жауап — ешқашан аяқталған жұмыс емес, `Error::Decode` қатесі. Future-ды тастау (drop) күтуді тоқтатады.
+
+```rust,no_run
+use std::time::Duration;
+
+use tungo_sdk::{Tungo, WaitOptions};
+
+#[tokio::main]
+async fn main() -> tungo_sdk::Result<()> {
+    let client = Tungo::from_env()?;
+    let options = WaitOptions::new().timeout(Duration::from_secs(120));
+    let run = client.run_scenario_and_wait("sc_...", None, &options).await?;
+    println!("{}: {:?}", run.state, run.answer);
+    Ok(())
+}
+```
+
+## Мысалдар
+
+Жоғарыда көрсетілген бағдарламалар [`examples/`](https://github.com/TungoAI/tungo-sdk-rust/blob/main/examples) каталогында: `config`, `download`, `errors`, `money`, `pagination`, `quickstart`, `retries`, `streaming`, `webhooks`. Біреуін `cargo run --example money` арқылы іске қосыңыз; қалғандарына `TUNGO_API_KEY` қажет.
+
 ## API анықтамалығы
 
-Tungo платформасы API-інің келісімшартынан жасалған: **ресурстар — 15, әдістер — 100, вебхук оқиғаларының түрлері — 22**.
+Tungo платформасы API-інің келісімшартынан жасалған: **ресурстар — 13, әдістер — 83, вебхук оқиғаларының түрлері — 20**.
 
 | Ресурс | Сипаттама | Әдістер |
 | --- | --- | --- |
-| `client.workspaces()` | API кілтіне қолжетімді ұйымдар (workspace) | `list` |
+| `client.workspaces()` | API кілтіне қолжетімді ұйымдар (workspace) және платформа балансының қалдығы | `list` · `get_balance` |
 | `client.companies()` | Ұйымның компаниялары және олардың карточкалары | `list` · `get` |
-| `client.platform()` | Платформа балансы, қозғалыстар кітабы, шығын есептері, лимиттер, аудит және модельдер тарифтері | `list_usage_rates` · `get_account` · `get_audit / get_audit_all` · `get_ledger / get_ledger_all` · `list_limits` · `list_requests / list_requests_all` · `get_usage` |
-| `client.api_keys()` | Ағымдағы API кілті туралы мәлімет және оның шығын статистикасы | `get_current` · `get_current_usage` · `get_usage` |
-| `client.webhooks()` | Ұйымның шығыс вебхуктары (Svix): мекенжайлар, оқиғалар каталогы, жеткізулер және қолтаңбаны тексеру | `list_endpoints / list_endpoints_all` · `create_endpoint` · `get_endpoint` · `update_endpoint` · `delete_endpoint` · `list_endpoint_attempts / list_endpoint_attempts_all` · `rotate_endpoint_secret` · `test_endpoint` · `list_event_types` · `list_messages / list_messages_all` · `list_message_attempts / list_message_attempts_all` · `resend_message` · `get_usage` |
-| `client.chat()` | ЖИ-бухгалтермен диалогтар: сұрақтар, ағынды чат (SSE), токендерді санау және тарих | `list / list_all` · `create / create_stream` · `count_tokens` · `list_files / list_files_all` · `list_mentions` · `get_rating_options` · `list_suggestions` · `create_upload` · `delete_upload` · `put_upload_part` · `get` · `update` · `delete` · `answer / answer_stream` · `list_events` · `rate_message` · `delete_message_rating` · `rate` · `dismiss_rating` · `stop` · `translate_thinking` |
-| `client.proposals()` | ЖИ-бухгалтер ұсынған құжаттар: қарау, 1С-ке жазуды мақұлдау және қабылдамау | `list / list_all` · `approve_batch` · `get` · `approve` · `reject` · `request_approval` |
+| `client.api_keys()` | Ағымдағы API кілті: құқықтары, мерзімі, айдағы шығыны және шақырулар неге өтпейтіні | `get_current` |
+| `client.webhooks()` | Ұйымның шығыс вебхуктары (Svix): мекенжайлар, оқиғалар каталогы, жеткізулер және қолтаңбаны тексеру | `list_endpoints / list_endpoints_all` · `create_endpoint` · `get_endpoint` · `update_endpoint` · `delete_endpoint` · `list_endpoint_attempts / list_endpoint_attempts_all` · `rotate_endpoint_secret` · `test_endpoint` · `list_event_types` · `list_messages / list_messages_all` · `list_message_attempts / list_message_attempts_all` · `resend_message` |
+| `client.chat()` | ЖИ-бухгалтермен диалогтар: сұрақтар, ағынды чат (SSE), токендерді санау және тарих | `list / list_all` · `create / create_stream` · `count_tokens` · `list_files / list_files_all` · `create_upload` · `delete_upload` · `put_upload_part` · `get` · `delete` · `answer / answer_stream` · `list_events` · `download_file` · `stop` |
+| `client.proposals()` | ЖИ-бухгалтер ұсынған құжаттар: қарау, 1С-ке жазуды мақұлдау және қабылдамау | `list / list_all` · `approve_batch` · `get` · `approve` · `export` · `reject` · `request_approval` |
 | `client.feed()` | Компанияның оқиғалар мен ұсыныстар таспасы (беттер және тікелей SSE ағыны) | `get / get_all` · `list_events` |
-| `client.batches()` | Банк үзінді көшірмелерін, кіріс ЭШФ-ларды және DirectBank-ті өңдеу бумалары | `list / list_all` · `create_bank_statement` · `create_esf_purchases` · `get` · `list_events` · `stop` · `get_summary` · `list_statements / list_statements_all` · `poll_directbank` |
+| `client.batches()` | Банк үзінді көшірмелерін, кіріс ЭШФ-ларды және DirectBank-ті өңдеу бумалары | `list / list_all` · `create_bank_statement` · `create_esf_purchases` · `get` · `list_events` · `export` · `stop` · `get_summary` · `list_statements / list_statements_all` · `poll_directbank` |
 | `client.esf()` | Кіріс және шығыс электрондық шот-фактуралар (ЭШФ АЖ) | `get_incoming / get_incoming_all` · `get_outgoing / get_outgoing_all` |
 | `client.forms()` | Салық нысандары (СЕН 100.00 және басқалары): құрастыру, ИСНА тексеруі және деректердегі алшақтықтар | `list` · `build` · `list_data_gaps` · `get_isna` · `list_notes` |
 | `client.onec()` | Компанияның 1С базасына қосылу күйі | `get_status` |
-| `client.automations()` | Компания автоматтандырулары: кіріс хуктар, сценарийлер, қадамдар тізбегі, іске қосулар және ЖИ дербестігінің деңгейі | `post_hook` · `list_hooks` · `create_hook` · `get_hook` · `update_hook` · `delete_hook` · `rotate_hook` · `test_hook` · `list_runs / list_runs_all` · `get_run` · `cancel_run` · `retry_run` · `list_scenarios` · `create_scenario` · `get_scenario` · `put_scenario` · `update_scenario` · `delete_scenario` · `run_scenario` · `get_state` · `put_state` · `get_autonomy` · `put_autonomy` |
+| `client.automations()` | Компания автоматтандырулары: кіріс хуктар, сценарийлер, қадамдар тізбегі, іске қосулар және ЖИ дербестігінің деңгейі | `post_hook` · `list_hooks` · `create_hook` · `get_hook` · `update_hook` · `delete_hook` · `rotate_hook` · `test_hook` · `list_runs / list_runs_all` · `get_run` · `cancel_run` · `retry_run` · `list_scenarios` · `create_scenario` · `get_scenario` · `put_scenario` · `update_scenario` · `delete_scenario` · `run_scenario` · `get_state` · `put_state` · `get_autonomy` |
 | `client.verification()` | Tungo құжаттарының электрондық қолтаңбасын ашық тексеру: код, файл, QR блогы бойынша және қолтаңба кілттері (API кілтісіз) | `list_keys` · `verify_qr` · `get` · `check` |
-| `client.releases()` | Ашық жүктеулер тізімі: 1С кеңейтімі және Tungo Connector (API кілтісіз) | `list` |
 
 ## Басқа SDK-лар
 
@@ -400,7 +484,7 @@ Tungo платформасы API-інің келісімшартынан жас�
 | --- | --- | --- |
 | TypeScript | [tungo-sdk-typescript](https://github.com/TungoAI/tungo-sdk-typescript) | `@tungoai/sdk` |
 | Python | [tungo-sdk-python](https://github.com/TungoAI/tungo-sdk-python) | `tungoai` |
-| Go | [tungo-sdk-go](https://github.com/TungoAI/tungo-sdk-go) | `github.com/TungoAI/tungo-sdk-go` |
+| Go | [tungo-sdk-go](https://github.com/TungoAI/tungo-sdk-go) | `github.com/TungoAI/tungo-sdk-go/v2` |
 | **Rust** | [tungo-sdk-rust](https://github.com/TungoAI/tungo-sdk-rust) | `tungo-sdk` |
 | PHP | [tungo-sdk-php](https://github.com/TungoAI/tungo-sdk-php) | `tungo/sdk` |
 | Java | [tungo-sdk-java](https://github.com/TungoAI/tungo-sdk-java) | `kz.tungo:tungo-sdk` |
@@ -411,9 +495,9 @@ Tungo платформасы API-інің келісімшартынан жас�
 
 ## Нұсқалар және қолдау
 
-Кітапхана [семантикалық нұсқалауды](https://semver.org/) ұстанады. Аралық және түзету шығарылымдары үйлесімді: API толықтыру арқылы өседі, ал алынатын өріс не әдіс алдымен ескірген деп белгіленіп, кемінде алты ай сақталады. Үйлесімсіз өзгерістер тек жаңа жоғарғы нұсқада болады және ауысу нұсқауларымен бірге [өзгерістер тарихында](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md) келтіріледі. Бұл README 1.0.0 нұсқасын сипаттайды.
+Кітапхана [семантикалық нұсқалауды](https://semver.org/) ұстанады. Аралық және түзету шығарылымдары үйлесімді: API толықтыру арқылы өседі, ал алынатын өріс не әдіс алдымен ескірген деп белгіленіп, кемінде алты ай сақталады. Үйлесімсіз өзгерістер тек жаңа жоғарғы нұсқада болады және ауысу нұсқауларымен бірге [өзгерістер тарихында](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md) келтіріледі. Бұл README 2.0.0 нұсқасын сипаттайды.
 
-Код генератормен жасалады: мәселелер мен ұсыныстар туралы жасалған файлдарға түзету жібермей, [өтініштерге](https://github.com/TungoAI/tungo-sdk-rust/issues) жазыңыз. Осалдық туралы [қауіпсіздік саясаты](https://github.com/TungoAI/tungo-sdk-rust/blob/main/SECURITY.md) бойынша хабарлаңыз.
+Сұрақтар мен мәселелер бойынша [Tungo жеке кабинетіндегі](https://app.tungo.kz) қолдау қызметіне жүгініңіз. Код API келісімшартынан генератормен жасалады, ал жасалған файлға енгізілген түзету келесі генерация кезінде өшіріледі, сондықтан pull request жібермей, қажетті өзгерісті өтінішіңізде сипаттаңыз. Осалдық туралы [қауіпсіздік саясаты](https://github.com/TungoAI/tungo-sdk-rust/blob/main/SECURITY.md) бойынша хабарлаңыз.
 
 ## Лицензия
 

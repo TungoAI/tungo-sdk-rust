@@ -30,6 +30,7 @@
 //! | Errors | [`Error`], [`ApiError`], [`ApiErrorKind`] |
 //! | Pagination | [`Page`], [`ItemStream`] |
 //! | Streaming | [`EventStream`], [`ChatAccumulator`] |
+//! | Downloaded files | [`DownloadedFile`] |
 //! | Webhooks and hooks | [`webhooks`], [`Tungo::verify_webhook`], [`Tungo::send_hook`] |
 //! | Money | [`money`] |
 //!
@@ -50,6 +51,7 @@
 #![warn(missing_docs, missing_debug_implementations)]
 
 mod client;
+pub mod download;
 mod error;
 mod helpers;
 mod meta;
@@ -68,6 +70,7 @@ pub use client::{
     Tungo, TungoBuilder, DEFAULT_CONNECT_TIMEOUT, DEFAULT_LONG_TIMEOUT,
     DEFAULT_STREAM_IDLE_TIMEOUT, DEFAULT_TIMEOUT,
 };
+pub use download::DownloadedFile;
 pub use error::{ApiError, ApiErrorKind, BoxError, Error, Result};
 pub use helpers::{ChatAccumulator, ChatTurn, HookPayload, WaitOptions};
 pub use meta::{CONTRACT_SHA256, CONTRACT_VERSION, DEFAULT_BASE_URL, VERSION};

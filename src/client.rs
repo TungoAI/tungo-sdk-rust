@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE, USER_AGENT};
 use serde::de::DeserializeOwned;
 
+use crate::download::DownloadedFile;
 use crate::error::{ApiError, Error, Result};
 use crate::meta::{DEFAULT_BASE_URL, USER_AGENT as SDK_USER_AGENT};
 use crate::pagination::{CursorPage, ItemStream, Page};
@@ -33,6 +34,10 @@ pub const DEFAULT_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 
 const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
 const API_KEY: HeaderName = HeaderName::from_static("x-api-key");
+
+const ACCEPT_JSON: &str = "application/json";
+const ACCEPT_EVENT_STREAM: &str = "text/event-stream";
+const ACCEPT_ANY: &str = "*/*";
 
 /// The Tungo Platform API client.
 ///
@@ -420,8 +425,17 @@ impl Tungo {
 
     /// Sends a request and returns the complete, undecoded response.
     pub async fn send(&self, request: Request) -> Result<RawResponse> {
-        let prepared = self.prepare(request, false)?;
+        let prepared = self.prepare(request, ACCEPT_JSON)?;
         self.send_buffered(&prepared).await
+    }
+
+    /// Sends a request whose answer is a file and returns its bytes with the
+    /// file name and the content type. It asks for any media type
+    /// (`Accept: */*`); retries, timeouts and errors are those of every
+    /// other request, and the timeout covers reading the whole file.
+    pub async fn execute_download(&self, request: Request) -> Result<Response<DownloadedFile>> {
+        let prepared = self.prepare(request, ACCEPT_ANY)?;
+        Ok(self.send_buffered(&prepared).await?.download())
     }
 
     /// Sends a request and returns the server-sent events of the answer as
@@ -431,7 +445,7 @@ impl Tungo {
         &self,
         request: Request,
     ) -> Result<EventStream<T>> {
-        let prepared = self.prepare(request, true)?;
+        let prepared = self.prepare(request, ACCEPT_EVENT_STREAM)?;
         let (body, meta) = self.open_stream(&prepared).await?;
         Ok(EventStream::new(body, meta, prepared.idle_timeout))
     }
@@ -451,7 +465,7 @@ impl Tungo {
         ItemStream::new::<P>(self.clone(), request)
     }
 
-    fn prepare(&self, request: Request, stream: bool) -> Result<Prepared> {
+    fn prepare(&self, request: Request, accept: &'static str) -> Result<Prepared> {
         let inner = &self.inner;
         let options = &self.options;
         let mut path = request.path;
@@ -499,11 +513,6 @@ impl Tungo {
             headers.insert(name.clone(), value.clone());
         }
         headers.insert(USER_AGENT, HeaderValue::from_static(SDK_USER_AGENT));
-        let accept = if stream {
-            "text/event-stream"
-        } else {
-            "application/json"
-        };
         headers.insert(ACCEPT, HeaderValue::from_static(accept));
         if let Some(content_type) = &request.content_type {
             let value = HeaderValue::from_str(content_type)

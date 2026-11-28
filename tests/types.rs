@@ -465,7 +465,7 @@ fn debug_output_of_models_hides_credentials() {
 
 #[test]
 fn an_empty_object_is_not_a_model() {
-    use tungo_sdk::types::{AutomationRunDetail, BatchJob, ChatTurnResult, PlatformAccount};
+    use tungo_sdk::types::{AutomationRunDetail, BatchJob, ChatTurnResult, PlatformBalance};
 
     // `{}` used to decode into any model: a batch job that "is not running",
     // a balance of zero. Now a required field must be present.
@@ -473,7 +473,7 @@ fn an_empty_object_is_not_a_model() {
     assert!(error.to_string().contains("missing field"), "{error}");
     assert!(serde_json::from_str::<ChatTurnResult>("{}").is_err());
     assert!(serde_json::from_str::<AutomationRunDetail>("{}").is_err());
-    assert!(serde_json::from_str::<PlatformAccount>("{}").is_err());
+    assert!(serde_json::from_str::<PlatformBalance>("{}").is_err());
 
     // The running flag alone is what `wait_for_batch` looks at: without it
     // the job does not decode, whatever else is there.

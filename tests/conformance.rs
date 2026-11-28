@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde_json::Value;
+use tungo_sdk::download::filename_from_content_disposition;
 use tungo_sdk::money::{format_tiyn, format_tiyn_in, is_valid_bin_iin, to_tiyn, to_tiyn_f64};
 use tungo_sdk::request::{encode_path_segment, encode_query, QueryValue};
 use tungo_sdk::retry::{
@@ -709,6 +710,23 @@ async fn chat_stream_replay() {
     }
 }
 
+#[test]
+fn content_disposition() {
+    let mut ran = 0;
+    for case in cases("content_disposition") {
+        let header = case["header"].as_str();
+        let want = case["expect"]["filename"].as_str();
+        assert_eq!(
+            filename_from_content_disposition(header).as_deref(),
+            want,
+            "{}",
+            name(&case)
+        );
+        ran += 1;
+    }
+    assert!(ran > 0);
+}
+
 /// Every section of the vectors file has a test above: a new section must
 /// not go unnoticed.
 #[test]
@@ -729,6 +747,7 @@ fn every_section_is_covered() {
         "sse",
         "chat_stream",
         "chat_stream_replay",
+        "content_disposition",
     ];
     let root = vectors();
     for key in root.as_object().expect("vectors.json is an object").keys() {

@@ -3,9 +3,9 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TungoAI/.github/main/assets/logo02.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/TungoAI/.github/main/assets/logo03.svg" />
-  <img alt="Tungo AI" src="https://raw.githubusercontent.com/TungoAI/.github/main/assets/logo03.svg" width="240" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/TungoAI/tungo-sdk-rust/main/.github/logo-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/TungoAI/tungo-sdk-rust/main/.github/logo.svg" />
+  <img alt="Tungo AI" src="https://raw.githubusercontent.com/TungoAI/tungo-sdk-rust/main/.github/logo.svg" width="240" />
 </picture>
 
 # Tungo SDK для Rust
@@ -18,7 +18,7 @@
 
 [English](https://github.com/TungoAI/tungo-sdk-rust/blob/main/README.md) · **Русский** · [Қазақша](https://github.com/TungoAI/tungo-sdk-rust/blob/main/README.kk.md)
 
-[tungo.kz](https://tungo.kz) · [Быстрый старт](#быстрый-старт) · [Справочник API](#справочник-api) · [История изменений](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md) · [Обращения](https://github.com/TungoAI/tungo-sdk-rust/issues)
+[tungo.kz](https://tungo.kz) · [Быстрый старт](#быстрый-старт) · [Справочник API](#справочник-api) · [История изменений](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md) · [Поддержка](https://app.tungo.kz)
 
 </div>
 
@@ -28,19 +28,27 @@
 
 Библиотека создаётся из OpenAPI-контракта API, поэтому её методы и модели всегда соответствуют контракту, из которого она собрана.
 
-> Полная версия с примечаниями, относящимися только к этому языку, — в [английском README](https://github.com/TungoAI/tungo-sdk-rust/blob/main/README.md).
-
 ## Требования
 
-Поддерживаемые версии и зависимости перечислены в [английском README](https://github.com/TungoAI/tungo-sdk-rust/blob/main/README.md#requirements).
+Rust 1.86 или новее и среда выполнения [Tokio](https://tokio.rs) с включённым драйвером времени (`#[tokio::main]` его включает). Клиент асинхронный и построен на [reqwest](https://docs.rs/reqwest) (TLS по умолчанию через rustls), serde и thiserror.
 
 ## Установка
 
+Добавьте крейт и среду выполнения Tokio в `Cargo.toml`:
+
 ```toml
 [dependencies]
-tungo-sdk = "1.0"
+tungo-sdk = "2.0"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
+
+Возможности (features) Cargo:
+
+| Функция | По умолчанию | Действие |
+| --- | --- | --- |
+| `rustls-tls` | да | TLS через rustls |
+| `native-tls` | нет | TLS через нативную библиотеку платформы; используйте вместе с `default-features = false` |
+| `rust_decimal` | нет | `money::to_tiyn_decimal` и `money::to_decimal` для `rust_decimal::Decimal` |
 
 ## Быстрый старт
 
@@ -132,6 +140,14 @@ async fn main() -> tungo_sdk::Result<()> {
 }
 ```
 
+Операции уровня компании и организации берут компанию и организацию из клиента (`company_id`, `workspace_id` в построителе) или из параметров запроса, поэтому их не нужно повторять в каждом вызове. `Tungo` реализует `Clone + Send + Sync`; его вывод `Debug` никогда не содержит ключ API или секрет вебхуков, а `Debug` для `RequestOptions` выводит имена заголовков без значений.
+
+**Свой HTTP-клиент.** Передайте `reqwest::ClientBuilder` в `http_client_builder`: SDK отключает перенаправления до сборки клиента, поэтому ключ API (собственный заголовок, который reqwest сохраняет при перенаправлениях) никогда не уйдёт на другой хост. Если же вы передаёте готовый `reqwest::Client` в `http_client`, соберите его с `.redirect(reqwest::redirect::Policy::none())`; ответ, который всё же пришёл с другого источника, завершается ошибкой `Error::Config` и отбрасывается, а ключ в этом случае следует считать скомпрометированным.
+
+**Ключи идемпотентности.** `idempotency_key` в параметрах запроса относится к одному запросу: клиент, возвращённый `with_options`, отправляет его с первой операцией, принимающей `Idempotency-Key`, а вторую отклоняет с ошибкой `Error::Validation`. Операции, не принимающие этот заголовок (все `GET`), никогда его не передают. Чтобы повторить запрос с тем же ключом, вызовите `with_options` ещё раз.
+
+**Разбор ответов.** Поле, обязательное по контракту, должно присутствовать в ответе: `{}` — это `Error::Decode`, а не модель, заполненная нулями и пустыми строками. Необязательные поля — это `Option`. Необязательные параметры операции (`...Params`) помечены `#[non_exhaustive]`: создавайте их через `Default::default()` или `new()` и методы-сеттеры.
+
 ## Ошибки
 
 Любой сбой — подтип базовой ошибки SDK. Ответ с HTTP-ошибкой превращается в ошибку API, тип которой выбирается по полю `error.type` тела ответа, а если тело не является стандартной ошибкой API — по HTTP-статусу:
@@ -188,6 +204,8 @@ async fn main() -> tungo_sdk::Result<()> {
 }
 ```
 
+`Error` — перечисление с `#[non_exhaustive]`, построенное на thiserror; исходная ошибка транспорта или разбора доступна через `std::error::Error::source`. `Error::status()`, `Error::request_id()` и `Error::kind()` читают общие поля без сопоставления с образцом.
+
 ## Повторы и тайм-ауты
 
 Запрос повторяется до 2 раз (всего 3 попытки) при ошибках соединения, тайм-аутах и статусах 408, 429, 500, 502, 503 и 504, но только когда повтор безопасен: запросы `GET`, `HEAD`, `PUT` и `DELETE`, а также `POST` и `PATCH` тех операций, у которых контракт объявляет заголовок `Idempotency-Key`. Для них SDK сам создаёт случайный ключ и использует его во всех попытках; можно передать свой. Другие операции ключ не отправляют, даже переданный: API его там не учитывает.
@@ -224,6 +242,8 @@ async fn main() -> tungo_sdk::Result<()> {
 }
 ```
 
+Сама политика повторов открыта в модуле `retry` (`is_retryable_status`, `backoff_delay`, `parse_retry_after`). `Retry-After`, равный нулю или указывающий в прошлое, не заставляет SDK повторять сразу: действует обычная пауза.
+
 ## Постраничная выдача
 
 Списки выдаются по курсору (`{ data, next_cursor }`). Обычный метод возвращает одну типизированную страницу, которая знает, есть ли следующая, и умеет её запросить. Вариант с автоматическим перелистыванием — ленивый итератор: он запрашивает следующую страницу только когда она нужна, сохраняет ваши фильтры и прекращает запросы, как только вы прекращаете обход.
@@ -252,6 +272,8 @@ async fn main() -> tungo_sdk::Result<()> {
     Ok(())
 }
 ```
+
+`Page<P>` разыменовывается в модель страницы, поэтому поля, которые API добавляет рядом с `data` (итоги, счётчики), читаются напрямую. Если сервер когда-либо вернёт курсор, который уже возвращал (в том числе в более длинном цикле), обход останавливается с `Error::Pagination`, а не зацикливается.
 
 ## Потоковая передача
 
@@ -299,6 +321,43 @@ async fn main() -> tungo_sdk::Result<()> {
 }
 ```
 
+`chat().list_events`, `feed().list_events` и `batches().list_events` возвращают поток одного и того же вида. Сигналы активности пропускаются; `into_raw()` даёт исходные server-sent events. У потока нет общего тайм-аута: он завершается с `Error::Timeout`, когда в течение 120 s не приходит ни одного байта (`stream_idle_timeout` в построителе или в параметрах запроса). Тип события, неизвестный этой версии, приходит как `ChatEvent::Unknown` с исходным JSON, как и событие, в котором нет свойства, обязательного для его типа. `accumulate()` завершается с `Error::Decode`, когда поток заканчивается до события `done` (частичный текст никогда не возвращается как ответ), и пропускает событие, которое не может разобрать (`ChatTurn::skipped_events`). Успешный ответ не в формате `text/event-stream` — тоже `Error::Decode`. Исключение — завершённый ход чата, который API воспроизводит повторно для повторного `Idempotency-Key` (`application/json` с `Idempotent-Replayed: true`): его сохранённый результат приходит в виде событий этого хода, заканчиваясь `next` (уточняющие вопросы и следующее действие, если они есть) и `done`.
+
+## Скачивание файлов
+
+Операции, которые отвечают файлом (`chat.download_file` — файлы Excel, Word, PDF и CSV, собранные ИИ; `proposals.export` и `batches.export` — xlsx, csv или pdf), возвращают скачанный файл: его байты, имя файла из заголовка `Content-Disposition` (UTF-8 `filename*`, если он есть, иначе `filename`; имени нет, если сервер его не прислал) и `Content-Type`. Файл целиком читается в память. Ошибки, повторы и таймауты — такие же, как у остальных запросов. Имя файла — предложение сервера, а не безопасный путь: не стройте из него путь без проверки.
+
+```rust,no_run
+use tungo_sdk::resources::ProposalsExportParams;
+use tungo_sdk::types::GetCompanyProposalExportFormat;
+use tungo_sdk::Tungo;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = Tungo::from_env()?;
+    let params = ProposalsExportParams::new().format(GetCompanyProposalExportFormat::Pdf);
+    let file = client.proposals().export("pr_...", &params).await?;
+
+    // The name is the server's suggestion: keep only its last component.
+    let name = file
+        .filename
+        .as_deref()
+        .and_then(|name| std::path::Path::new(name).file_name())
+        .and_then(|name| name.to_str())
+        .unwrap_or("proposal.pdf");
+    std::fs::write(name, &file.content)?;
+    println!(
+        "{name}: {} bytes of {:?} (request {:?})",
+        file.content.len(),
+        file.content_type,
+        file.request_id()
+    );
+    Ok(())
+}
+```
+
+Методы скачивания возвращают `Response<DownloadedFile>`: он разыменовывается в файл (`content: Vec<u8>`, `filename` и `content_type` как `Option<String>`) и, как любой другой ответ, несёт статус, заголовки и `request_id()`. Они отправляют `Accept: */*`; ответ с ошибкой — обычная `Error::Api`. `download::filename_from_content_disposition` разбирает имя файла; `Tungo::execute_download` скачивает файл по вашему собственному `Request`.
+
 ## Вебхуки
 
 Исходящие вебхуки подписываются по спецификации Standard Webhooks (Svix). Функция проверки принимает исходное тело запроса и заголовки (`webhook-*` или `svix-*`), проверяет подпись HMAC-SHA256 за постоянное время и метку времени в пределах 300 с от системных часов и возвращает типизированное событие. Любая проблема сообщается как ошибка проверки вебхука. Если секрет не передан, используется секрет вебхуков клиента.
@@ -344,6 +403,8 @@ async fn main() -> tungo_sdk::Result<()> {
 }
 ```
 
+`webhooks::WebhookVerifier` проверяет с явно заданным секретом, своим допуском по времени или фиксированными часами (для тестов); `webhooks::verify_hook_signature` проверяет `X-Signature` входящего хука на принимающей стороне. `client.automations().post_hook(token, payload)` — тот же вызов, что и `client.send_hook(token, payload)`.
+
 ## Деньги
 
 API передаёт суммы в тиынах (1/100 тенге) 64-битными целыми числами. Денежные функции переводят десятичные строки и точные десятичные значения в тиыны без погрешности дробных чисел, округляя половину от нуля (`"1.005"` → `101`), и форматируют тиыны для показа (`4500000` → `45 000,00 ₸`). Некорректный ввод вызывает типизированную ошибку.
@@ -370,27 +431,50 @@ fn main() -> Result<(), tungo_sdk::MoneyError> {
 }
 ```
 
+`TungoMoney` предлагает те же функции как ассоциированные функции под тем именем, которое используют другие SDK Tungo.
+
+## Долгие операции
+
+`wait_for_run`, `run_scenario_and_wait` и `wait_for_batch` опрашивают, пока запуск или пакет не придут в конечное состояние. Интервал начинается с 1 s и растёт до 5 s; если раньше истекает срок (по умолчанию 10 минут), они завершаются с `Error::Timeout`. Состояние, неизвестное этой версии, опрашивается снова; ответ без состояния (или, для пакета, без флага `running`) — это `Error::Decode`, а не завершённое задание. Удаление future отменяет ожидание.
+
+```rust,no_run
+use std::time::Duration;
+
+use tungo_sdk::{Tungo, WaitOptions};
+
+#[tokio::main]
+async fn main() -> tungo_sdk::Result<()> {
+    let client = Tungo::from_env()?;
+    let options = WaitOptions::new().timeout(Duration::from_secs(120));
+    let run = client.run_scenario_and_wait("sc_...", None, &options).await?;
+    println!("{}: {:?}", run.state, run.answer);
+    Ok(())
+}
+```
+
+## Примеры
+
+Показанные выше программы лежат в [`examples/`](https://github.com/TungoAI/tungo-sdk-rust/blob/main/examples): `config`, `download`, `errors`, `money`, `pagination`, `quickstart`, `retries`, `streaming`, `webhooks`. Запуск — `cargo run --example money`; остальным нужен `TUNGO_API_KEY`.
+
 ## Справочник API
 
-Создано из контракта API платформы Tungo: **ресурсов — 15, методов — 100, типов событий вебхуков — 22**.
+Создано из контракта API платформы Tungo: **ресурсов — 13, методов — 83, типов событий вебхуков — 20**.
 
 | Ресурс | Описание | Методы |
 | --- | --- | --- |
-| `client.workspaces()` | Организации (workspace), доступные ключу API | `list` |
+| `client.workspaces()` | Организации (workspace), доступные ключу API, и остаток баланса платформы | `list` · `get_balance` |
 | `client.companies()` | Компании организации и их карточки | `list` · `get` |
-| `client.platform()` | Баланс платформы, книга движений, отчёты о расходе, лимиты, аудит и тарифы моделей | `list_usage_rates` · `get_account` · `get_audit / get_audit_all` · `get_ledger / get_ledger_all` · `list_limits` · `list_requests / list_requests_all` · `get_usage` |
-| `client.api_keys()` | Сведения о текущем ключе API и статистика его расхода | `get_current` · `get_current_usage` · `get_usage` |
-| `client.webhooks()` | Исходящие вебхуки организации (Svix): адреса, каталог событий, доставки и проверка подписи | `list_endpoints / list_endpoints_all` · `create_endpoint` · `get_endpoint` · `update_endpoint` · `delete_endpoint` · `list_endpoint_attempts / list_endpoint_attempts_all` · `rotate_endpoint_secret` · `test_endpoint` · `list_event_types` · `list_messages / list_messages_all` · `list_message_attempts / list_message_attempts_all` · `resend_message` · `get_usage` |
-| `client.chat()` | Диалоги с ИИ-бухгалтером: вопросы, потоковый чат (SSE), подсчёт токенов и история | `list / list_all` · `create / create_stream` · `count_tokens` · `list_files / list_files_all` · `list_mentions` · `get_rating_options` · `list_suggestions` · `create_upload` · `delete_upload` · `put_upload_part` · `get` · `update` · `delete` · `answer / answer_stream` · `list_events` · `rate_message` · `delete_message_rating` · `rate` · `dismiss_rating` · `stop` · `translate_thinking` |
-| `client.proposals()` | Предложения документов ИИ-бухгалтера: просмотр, одобрение записи в 1С и отклонение | `list / list_all` · `approve_batch` · `get` · `approve` · `reject` · `request_approval` |
+| `client.api_keys()` | Сведения о текущем ключе API: права, срок, траты месяца и почему вызовы не пройдут | `get_current` |
+| `client.webhooks()` | Исходящие вебхуки организации (Svix): адреса, каталог событий, доставки и проверка подписи | `list_endpoints / list_endpoints_all` · `create_endpoint` · `get_endpoint` · `update_endpoint` · `delete_endpoint` · `list_endpoint_attempts / list_endpoint_attempts_all` · `rotate_endpoint_secret` · `test_endpoint` · `list_event_types` · `list_messages / list_messages_all` · `list_message_attempts / list_message_attempts_all` · `resend_message` |
+| `client.chat()` | Диалоги с ИИ-бухгалтером: вопросы, потоковый чат (SSE), подсчёт токенов и история | `list / list_all` · `create / create_stream` · `count_tokens` · `list_files / list_files_all` · `create_upload` · `delete_upload` · `put_upload_part` · `get` · `delete` · `answer / answer_stream` · `list_events` · `download_file` · `stop` |
+| `client.proposals()` | Предложения документов ИИ-бухгалтера: просмотр, одобрение записи в 1С и отклонение | `list / list_all` · `approve_batch` · `get` · `approve` · `export` · `reject` · `request_approval` |
 | `client.feed()` | Лента событий и предложений компании (страницы и живой поток SSE) | `get / get_all` · `list_events` |
-| `client.batches()` | Пачки обработки банковских выписок, входящих ЭСФ и DirectBank | `list / list_all` · `create_bank_statement` · `create_esf_purchases` · `get` · `list_events` · `stop` · `get_summary` · `list_statements / list_statements_all` · `poll_directbank` |
+| `client.batches()` | Пачки обработки банковских выписок, входящих ЭСФ и DirectBank | `list / list_all` · `create_bank_statement` · `create_esf_purchases` · `get` · `list_events` · `export` · `stop` · `get_summary` · `list_statements / list_statements_all` · `poll_directbank` |
 | `client.esf()` | Входящие и исходящие электронные счета-фактуры (ИС ЭСФ) | `get_incoming / get_incoming_all` · `get_outgoing / get_outgoing_all` |
 | `client.forms()` | Налоговые формы (ФНО 100.00 и др.): сборка, проверка ИСНА и разрывы данных | `list` · `build` · `list_data_gaps` · `get_isna` · `list_notes` |
 | `client.onec()` | Состояние подключения компании к базе 1С | `get_status` |
-| `client.automations()` | Автоматизации компании: входящие хуки, сценарии, цепочки шагов, запуски и уровень автономности ИИ | `post_hook` · `list_hooks` · `create_hook` · `get_hook` · `update_hook` · `delete_hook` · `rotate_hook` · `test_hook` · `list_runs / list_runs_all` · `get_run` · `cancel_run` · `retry_run` · `list_scenarios` · `create_scenario` · `get_scenario` · `put_scenario` · `update_scenario` · `delete_scenario` · `run_scenario` · `get_state` · `put_state` · `get_autonomy` · `put_autonomy` |
+| `client.automations()` | Автоматизации компании: входящие хуки, сценарии, цепочки шагов, запуски и уровень автономности ИИ | `post_hook` · `list_hooks` · `create_hook` · `get_hook` · `update_hook` · `delete_hook` · `rotate_hook` · `test_hook` · `list_runs / list_runs_all` · `get_run` · `cancel_run` · `retry_run` · `list_scenarios` · `create_scenario` · `get_scenario` · `put_scenario` · `update_scenario` · `delete_scenario` · `run_scenario` · `get_state` · `put_state` · `get_autonomy` |
 | `client.verification()` | Публичная проверка электронной подписи документов Tungo: по коду, по файлу, по блоку QR и ключи подписи (без ключа API) | `list_keys` · `verify_qr` · `get` · `check` |
-| `client.releases()` | Публичный список загрузок: расширение 1С и Tungo Connector (без ключа API) | `list` |
 
 ## Другие SDK
 
@@ -400,7 +484,7 @@ fn main() -> Result<(), tungo_sdk::MoneyError> {
 | --- | --- | --- |
 | TypeScript | [tungo-sdk-typescript](https://github.com/TungoAI/tungo-sdk-typescript) | `@tungoai/sdk` |
 | Python | [tungo-sdk-python](https://github.com/TungoAI/tungo-sdk-python) | `tungoai` |
-| Go | [tungo-sdk-go](https://github.com/TungoAI/tungo-sdk-go) | `github.com/TungoAI/tungo-sdk-go` |
+| Go | [tungo-sdk-go](https://github.com/TungoAI/tungo-sdk-go) | `github.com/TungoAI/tungo-sdk-go/v2` |
 | **Rust** | [tungo-sdk-rust](https://github.com/TungoAI/tungo-sdk-rust) | `tungo-sdk` |
 | PHP | [tungo-sdk-php](https://github.com/TungoAI/tungo-sdk-php) | `tungo/sdk` |
 | Java | [tungo-sdk-java](https://github.com/TungoAI/tungo-sdk-java) | `kz.tungo:tungo-sdk` |
@@ -411,9 +495,9 @@ fn main() -> Result<(), tungo_sdk::MoneyError> {
 
 ## Версии и поддержка
 
-Библиотека следует [семантическому версионированию](https://semver.org/lang/ru/). Промежуточные и исправляющие выпуски совместимы: API растёт добавлениями, а поле или метод, которые уйдут, сначала помечаются устаревшими и живут не меньше шести месяцев. Несовместимые изменения бывают только в новой старшей версии и перечислены, с указаниями по переходу, в [истории изменений](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md). Этот README описывает версию 1.0.0.
+Библиотека следует [семантическому версионированию](https://semver.org/lang/ru/). Промежуточные и исправляющие выпуски совместимы: API растёт добавлениями, а поле или метод, которые уйдут, сначала помечаются устаревшими и живут не меньше шести месяцев. Несовместимые изменения бывают только в новой старшей версии и перечислены, с указаниями по переходу, в [истории изменений](https://github.com/TungoAI/tungo-sdk-rust/blob/main/CHANGELOG.md). Этот README описывает версию 2.0.0.
 
-Код создаётся генератором: пишите о проблемах и идеях в [обращения](https://github.com/TungoAI/tungo-sdk-rust/issues), а не присылайте правки к созданным файлам. Об уязвимости сообщайте по [политике безопасности](https://github.com/TungoAI/tungo-sdk-rust/blob/main/SECURITY.md).
+С вопросами и проблемами обращайтесь в поддержку в [личном кабинете Tungo](https://app.tungo.kz). Код создаётся генератором из контракта API, и правка созданного файла затирается при следующей генерации, поэтому опишите нужное изменение в обращении, а не присылайте pull request. Об уязвимости сообщайте по [политике безопасности](https://github.com/TungoAI/tungo-sdk-rust/blob/main/SECURITY.md).
 
 ## Лицензия
 

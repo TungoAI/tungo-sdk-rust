@@ -12,6 +12,7 @@
 use reqwest::Method;
 
 use crate::client::Tungo;
+use crate::download::DownloadedFile;
 use crate::error::Result;
 use crate::helpers::HookPayload;
 use crate::pagination::{ItemStream, Page};
@@ -21,7 +22,7 @@ use crate::sse::EventStream;
 use crate::types::*;
 
 impl Tungo {
-    /// Организации (workspace), доступные ключу API
+    /// Организации (workspace), доступные ключу API, и остаток баланса платформы
     pub fn workspaces(&self) -> Workspaces<'_> {
         Workspaces { client: self }
     }
@@ -31,12 +32,7 @@ impl Tungo {
         Companies { client: self }
     }
 
-    /// Баланс платформы, книга движений, отчёты о расходе, лимиты, аудит и тарифы моделей
-    pub fn platform(&self) -> Platform<'_> {
-        Platform { client: self }
-    }
-
-    /// Сведения о текущем ключе API и статистика его расхода
+    /// Сведения о текущем ключе API: права, срок, траты месяца и почему вызовы не пройдут
     pub fn api_keys(&self) -> ApiKeys<'_> {
         ApiKeys { client: self }
     }
@@ -90,14 +86,9 @@ impl Tungo {
     pub fn verification(&self) -> Verification<'_> {
         Verification { client: self }
     }
-
-    /// Публичный список загрузок: расширение 1С и Tungo Connector (без ключа API)
-    pub fn releases(&self) -> Releases<'_> {
-        Releases { client: self }
-    }
 }
 
-/// Организации (workspace), доступные ключу API
+/// Организации (workspace), доступные ключу API, и остаток баланса платформы
 #[derive(Debug, Clone, Copy)]
 pub struct Workspaces<'a> {
     client: &'a Tungo,
@@ -111,6 +102,18 @@ impl Workspaces<'_> {
     /// Публичные id организаций (ws_…) — их принимают адреса /v1/workspaces/{ws}/…. Список Better Auth (/v1/auth/organization/list) отдаёт внутренние id — для адресов API берите id отсюда. По ключу API — только организация ключа.
     pub async fn list(self) -> Result<Response<ListWorkspacesResponse>> {
         let request = Request::new(Method::GET, "/v1/workspaces");
+        self.client.execute(request).await
+    }
+
+    /// Остаток баланса платформы
+    ///
+    /// `GET /v1/workspaces/{ws}/platform/balance`
+    ///
+    /// Сколько денег осталось на балансе платформы организации — только чтение. Владелец и админ по сессии или ключ API, чей создатель всё ещё владелец или админ организации. Почему вызовы по ключу не проходят (баланс, потолок, выключатель) — поле blocked_reason в GET /v1/api-key; о низком балансе сообщают вебхуки platform.balance_low и platform.balance_exhausted.
+    ///
+    /// Доступно по ключу API.
+    pub async fn get_balance(self) -> Result<Response<PlatformBalance>> {
+        let request = Request::new(Method::GET, "/v1/workspaces/{ws}/platform/balance");
         self.client.execute(request).await
     }
 }
@@ -141,571 +144,7 @@ impl Companies<'_> {
     }
 }
 
-/// The optional parameters of [`Platform::get_audit`].
-///
-/// Start from `Default::default()` (or `new()`) and set what you need with the
-/// methods of the same names, or assign the fields. The struct is
-/// `#[non_exhaustive]`: a parameter added by a later version of the API does
-/// not break your code.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct PlatformGetAuditParams {
-    /// Только действия, начинающиеся с этой строки: «workspace.member_» — все действия с сотрудниками, «api_key.created» — точное
-    pub action: Option<String>,
-    /// Только действия, сделанные этим ключом API (key_…)
-    pub api_key_id: Option<String>,
-    /// next_cursor прошлой страницы (aud_…); без него — самые свежие записи
-    pub cursor: Option<String>,
-    /// Записи не раньше этого момента, ISO 8601 (включительно). Нет — с самого начала
-    pub from: Option<String>,
-    /// Записей на странице, 1–200; по умолчанию 50
-    pub limit: Option<i64>,
-    /// Записи раньше этого момента, ISO 8601 (не включительно); позже from. Нет — до сейчас
-    pub to: Option<String>,
-}
-
-impl PlatformGetAuditParams {
-    /// No parameter set: the same as `Default::default()`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the `action` query parameter.
-    #[must_use]
-    pub fn action(mut self, value: impl Into<String>) -> Self {
-        self.action = Some(value.into());
-        self
-    }
-
-    /// Sets the `api_key_id` query parameter.
-    #[must_use]
-    pub fn api_key_id(mut self, value: impl Into<String>) -> Self {
-        self.api_key_id = Some(value.into());
-        self
-    }
-
-    /// Sets the `cursor` query parameter.
-    #[must_use]
-    pub fn cursor(mut self, value: impl Into<String>) -> Self {
-        self.cursor = Some(value.into());
-        self
-    }
-
-    /// Sets the `from` query parameter.
-    #[must_use]
-    pub fn from(mut self, value: impl Into<String>) -> Self {
-        self.from = Some(value.into());
-        self
-    }
-
-    /// Sets the `limit` query parameter.
-    #[must_use]
-    pub fn limit(mut self, value: i64) -> Self {
-        self.limit = Some(value);
-        self
-    }
-
-    /// Sets the `to` query parameter.
-    #[must_use]
-    pub fn to(mut self, value: impl Into<String>) -> Self {
-        self.to = Some(value.into());
-        self
-    }
-}
-
-/// The optional parameters of [`Platform::get_ledger`].
-///
-/// Start from `Default::default()` (or `new()`) and set what you need with the
-/// methods of the same names, or assign the fields. The struct is
-/// `#[non_exhaustive]`: a parameter added by a later version of the API does
-/// not break your code.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct PlatformGetLedgerParams {
-    /// next_cursor прошлой страницы (led_…); без него — первая страница
-    pub cursor: Option<String>,
-    /// Сколько движений на странице: 1–200, по умолчанию 100
-    pub limit: Option<i64>,
-}
-
-impl PlatformGetLedgerParams {
-    /// No parameter set: the same as `Default::default()`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the `cursor` query parameter.
-    #[must_use]
-    pub fn cursor(mut self, value: impl Into<String>) -> Self {
-        self.cursor = Some(value.into());
-        self
-    }
-
-    /// Sets the `limit` query parameter.
-    #[must_use]
-    pub fn limit(mut self, value: i64) -> Self {
-        self.limit = Some(value);
-        self
-    }
-}
-
-/// The optional parameters of [`Platform::list_limits`].
-///
-/// Start from `Default::default()` (or `new()`) and set what you need with the
-/// methods of the same names, or assign the fields. The struct is
-/// `#[non_exhaustive]`: a parameter added by a later version of the API does
-/// not break your code.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct PlatformListLimitsParams {
-    /// Ключ (key_…), чьи счётчики показать. По ключу API — только он сам; нет — по ключу API он сам, по сессии — только значения пределов
-    pub api_key_id: Option<String>,
-}
-
-impl PlatformListLimitsParams {
-    /// No parameter set: the same as `Default::default()`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the `api_key_id` query parameter.
-    #[must_use]
-    pub fn api_key_id(mut self, value: impl Into<String>) -> Self {
-        self.api_key_id = Some(value.into());
-        self
-    }
-}
-
-/// The optional parameters of [`Platform::list_requests`].
-///
-/// Start from `Default::default()` (or `new()`) and set what you need with the
-/// methods of the same names, or assign the fields. The struct is
-/// `#[non_exhaustive]`: a parameter added by a later version of the API does
-/// not break your code.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct PlatformListRequestsParams {
-    /// Только запросы этого ключа (key_…)
-    pub api_key_id: Option<String>,
-    /// Номер, который вы сами прислали в заголовке x-request-id
-    pub client_request_id: Option<String>,
-    /// next_cursor прошлой страницы (rlg_…); без него — первая страница
-    pub cursor: Option<String>,
-    /// Начало периода, ISO 8601 (включительно)
-    pub from: Option<String>,
-    /// Сколько запросов на странице: 1–200, по умолчанию 100
-    pub limit: Option<i64>,
-    /// Адрес начинается с этой строки
-    pub path: Option<String>,
-    /// Номер запроса (req_…) — из заголовка x-request-id ответа или из ошибки
-    pub request_id: Option<String>,
-    /// Точный статус HTTP
-    pub status: Option<i64>,
-    /// Статус не больше
-    pub status_max: Option<i64>,
-    /// Статус не меньше (400 — все отказы и ошибки)
-    pub status_min: Option<i64>,
-    /// Конец периода, ISO 8601 (не включительно); позже from
-    pub to: Option<String>,
-}
-
-impl PlatformListRequestsParams {
-    /// No parameter set: the same as `Default::default()`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the `api_key_id` query parameter.
-    #[must_use]
-    pub fn api_key_id(mut self, value: impl Into<String>) -> Self {
-        self.api_key_id = Some(value.into());
-        self
-    }
-
-    /// Sets the `client_request_id` query parameter.
-    #[must_use]
-    pub fn client_request_id(mut self, value: impl Into<String>) -> Self {
-        self.client_request_id = Some(value.into());
-        self
-    }
-
-    /// Sets the `cursor` query parameter.
-    #[must_use]
-    pub fn cursor(mut self, value: impl Into<String>) -> Self {
-        self.cursor = Some(value.into());
-        self
-    }
-
-    /// Sets the `from` query parameter.
-    #[must_use]
-    pub fn from(mut self, value: impl Into<String>) -> Self {
-        self.from = Some(value.into());
-        self
-    }
-
-    /// Sets the `limit` query parameter.
-    #[must_use]
-    pub fn limit(mut self, value: i64) -> Self {
-        self.limit = Some(value);
-        self
-    }
-
-    /// Sets the `path` query parameter.
-    #[must_use]
-    pub fn path(mut self, value: impl Into<String>) -> Self {
-        self.path = Some(value.into());
-        self
-    }
-
-    /// Sets the `request_id` query parameter.
-    #[must_use]
-    pub fn request_id(mut self, value: impl Into<String>) -> Self {
-        self.request_id = Some(value.into());
-        self
-    }
-
-    /// Sets the `status` query parameter.
-    #[must_use]
-    pub fn status(mut self, value: i64) -> Self {
-        self.status = Some(value);
-        self
-    }
-
-    /// Sets the `status_max` query parameter.
-    #[must_use]
-    pub fn status_max(mut self, value: i64) -> Self {
-        self.status_max = Some(value);
-        self
-    }
-
-    /// Sets the `status_min` query parameter.
-    #[must_use]
-    pub fn status_min(mut self, value: i64) -> Self {
-        self.status_min = Some(value);
-        self
-    }
-
-    /// Sets the `to` query parameter.
-    #[must_use]
-    pub fn to(mut self, value: impl Into<String>) -> Self {
-        self.to = Some(value.into());
-        self
-    }
-}
-
-/// The optional parameters of [`Platform::get_usage`].
-///
-/// Start from `Default::default()` (or `new()`) and set what you need with the
-/// methods of the same names, or assign the fields. The struct is
-/// `#[non_exhaustive]`: a parameter added by a later version of the API does
-/// not break your code.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct PlatformGetUsageParams {
-    /// Начало периода, ISO 8601 (включительно). Нет — 1-е число текущего месяца, 00:00 по Алматы
-    pub from: Option<String>,
-    /// Конец периода, ISO 8601 (не включительно); позже from и не дальше 400 дней от него. Нет — сейчас
-    pub to: Option<String>,
-}
-
-impl PlatformGetUsageParams {
-    /// No parameter set: the same as `Default::default()`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the `from` query parameter.
-    #[must_use]
-    pub fn from(mut self, value: impl Into<String>) -> Self {
-        self.from = Some(value.into());
-        self
-    }
-
-    /// Sets the `to` query parameter.
-    #[must_use]
-    pub fn to(mut self, value: impl Into<String>) -> Self {
-        self.to = Some(value.into());
-        self
-    }
-}
-
-/// Баланс платформы, книга движений, отчёты о расходе, лимиты, аудит и тарифы моделей
-#[derive(Debug, Clone, Copy)]
-pub struct Platform<'a> {
-    client: &'a Tungo,
-}
-
-impl Platform<'_> {
-    /// Цены моделей
-    ///
-    /// `GET /v1/usage-rates`
-    ///
-    /// Действующие цены, по которым считается расход платформы: за 1 млн токенов, в тиынах. Открыты всем, вход не нужен. Если ключ всё же прислан, он проверяется как обычно: неверный — 401, частота — 429 rate_limited.
-    ///
-    /// Открыто всем, вход не нужен.
-    ///
-    /// This operation is public: the API key is not sent.
-    pub async fn list_usage_rates(self) -> Result<Response<ListUsageRatesResponse>> {
-        let mut request = Request::new(Method::GET, "/v1/usage-rates");
-        request.auth(Auth::None);
-        self.client.execute(request).await
-    }
-
-    /// Счёт платформы
-    ///
-    /// `GET /v1/workspaces/{ws}/platform/account`
-    ///
-    /// Владелец и админ по сессии или ключ API, чей создатель всё ещё владелец или админ организации. Баланс, потолок, автопополнение и траты месяца.
-    ///
-    /// Доступно по ключу API.
-    pub async fn get_account(self) -> Result<Response<PlatformAccount>> {
-        let request = Request::new(Method::GET, "/v1/workspaces/{ws}/platform/account");
-        self.client.execute(request).await
-    }
-
-    /// Журнал действий организации
-    ///
-    /// `GET /v1/workspaces/{ws}/platform/audit`
-    ///
-    /// Владелец и админ по сессии или ключ API, чей создатель всё ещё владелец или админ организации. Ключу — только если он открыт на все действующие компании (иначе 403 audit_requires_all_companies); записи об архивных компаниях ему не видны, а имён, IP и подробностей (data) в ответе ключу нет: они только по сессии. От новых к старым, страницами: следующая — с ?cursor=next_cursor и теми же фильтрами.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Returns one page. Use [`Self::get_audit_all`] to iterate over every item.
-    pub async fn get_audit(
-        self,
-        params: &PlatformGetAuditParams,
-    ) -> Result<Page<GetWorkspacePlatformAuditResponse>> {
-        let request = Self::get_audit_request(params)?;
-        self.client.execute_page(request).await
-    }
-
-    /// Журнал действий организации
-    ///
-    /// `GET /v1/workspaces/{ws}/platform/audit`
-    ///
-    /// Владелец и админ по сессии или ключ API, чей создатель всё ещё владелец или админ организации. Ключу — только если он открыт на все действующие компании (иначе 403 audit_requires_all_companies); записи об архивных компаниях ему не видны, а имён, IP и подробностей (data) в ответе ключу нет: они только по сессии. От новых к старым, страницами: следующая — с ?cursor=next_cursor и теми же фильтрами.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Returns a lazy stream over the items of every page, starting from the given parameters.
-    pub fn get_audit_all(self, params: &PlatformGetAuditParams) -> ItemStream<AuditEntry> {
-        let request = Self::get_audit_request(params);
-        self.client
-            .paginate::<GetWorkspacePlatformAuditResponse>(request)
-    }
-
-    fn get_audit_request(params: &PlatformGetAuditParams) -> Result<Request> {
-        let mut request = Request::new(Method::GET, "/v1/workspaces/{ws}/platform/audit");
-        request.query("action", &params.action);
-        request.query("api_key_id", &params.api_key_id);
-        request.query("cursor", &params.cursor);
-        request.query("from", &params.from);
-        request.query("limit", &params.limit);
-        request.query("to", &params.to);
-        Ok(request)
-    }
-
-    /// Движения баланса платформы
-    ///
-    /// `GET /v1/workspaces/{ws}/platform/ledger`
-    ///
-    /// Владелец и админ по сессии или ключ API, чей создатель всё ещё владелец или админ организации. Свежие сверху, страницами: следующая — с ?cursor=next_cursor. Ключу не на все действующие компании — только строки этого ключа, без payment_id и note.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Returns one page. Use [`Self::get_ledger_all`] to iterate over every item.
-    pub async fn get_ledger(
-        self,
-        params: &PlatformGetLedgerParams,
-    ) -> Result<Page<GetWorkspacePlatformLedgerResponse>> {
-        let request = Self::get_ledger_request(params)?;
-        self.client.execute_page(request).await
-    }
-
-    /// Движения баланса платформы
-    ///
-    /// `GET /v1/workspaces/{ws}/platform/ledger`
-    ///
-    /// Владелец и админ по сессии или ключ API, чей создатель всё ещё владелец или админ организации. Свежие сверху, страницами: следующая — с ?cursor=next_cursor. Ключу не на все действующие компании — только строки этого ключа, без payment_id и note.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Returns a lazy stream over the items of every page, starting from the given parameters.
-    pub fn get_ledger_all(
-        self,
-        params: &PlatformGetLedgerParams,
-    ) -> ItemStream<PlatformLedgerEntry> {
-        let request = Self::get_ledger_request(params);
-        self.client
-            .paginate::<GetWorkspacePlatformLedgerResponse>(request)
-    }
-
-    fn get_ledger_request(params: &PlatformGetLedgerParams) -> Result<Request> {
-        let mut request = Request::new(Method::GET, "/v1/workspaces/{ws}/platform/ledger");
-        request.query("cursor", &params.cursor);
-        request.query("limit", &params.limit);
-        Ok(request)
-    }
-
-    /// Пределы платформы и сколько осталось
-    ///
-    /// `GET /v1/workspaces/{ws}/platform/limits`
-    ///
-    /// Владелец и админ по сессии или ключ API, чей создатель всё ещё владелец или админ организации. Частота по ключу и организации, одновременные ходы, размеры файлов. По ключу — его собственные счётчики (чужой api_key_id: 403 not_own_key); по сессии — счётчики ключа из api_key_id, без него только значения пределов.
-    ///
-    /// Доступно по ключу API.
-    pub async fn list_limits(
-        self,
-        params: &PlatformListLimitsParams,
-    ) -> Result<Response<PlatformLimits>> {
-        let mut request = Request::new(Method::GET, "/v1/workspaces/{ws}/platform/limits");
-        request.query("api_key_id", &params.api_key_id);
-        self.client.execute(request).await
-    }
-
-    /// Журнал запросов по ключам
-    ///
-    /// `GET /v1/workspaces/{ws}/platform/requests`
-    ///
-    /// Владелец и админ по сессии или ключ API, чей создатель всё ещё владелец или админ организации. Запросы по ключам этой организации, свежие сверху, страницами: следующая — с ?cursor=next_cursor. Запросы из кабинета сюда не попадают; тел запросов и текстов ошибок нет. Хранится столько, сколько задано настройкой срока журнала платформы. Ключу не на все действующие компании — только его собственные запросы.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Returns one page. Use [`Self::list_requests_all`] to iterate over every item.
-    pub async fn list_requests(
-        self,
-        params: &PlatformListRequestsParams,
-    ) -> Result<Page<ListWorkspacePlatformRequestsResponse>> {
-        let request = Self::list_requests_request(params)?;
-        self.client.execute_page(request).await
-    }
-
-    /// Журнал запросов по ключам
-    ///
-    /// `GET /v1/workspaces/{ws}/platform/requests`
-    ///
-    /// Владелец и админ по сессии или ключ API, чей создатель всё ещё владелец или админ организации. Запросы по ключам этой организации, свежие сверху, страницами: следующая — с ?cursor=next_cursor. Запросы из кабинета сюда не попадают; тел запросов и текстов ошибок нет. Хранится столько, сколько задано настройкой срока журнала платформы. Ключу не на все действующие компании — только его собственные запросы.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Returns a lazy stream over the items of every page, starting from the given parameters.
-    pub fn list_requests_all(
-        self,
-        params: &PlatformListRequestsParams,
-    ) -> ItemStream<PlatformRequest> {
-        let request = Self::list_requests_request(params);
-        self.client
-            .paginate::<ListWorkspacePlatformRequestsResponse>(request)
-    }
-
-    fn list_requests_request(params: &PlatformListRequestsParams) -> Result<Request> {
-        let mut request = Request::new(Method::GET, "/v1/workspaces/{ws}/platform/requests");
-        request.query("api_key_id", &params.api_key_id);
-        request.query("client_request_id", &params.client_request_id);
-        request.query("cursor", &params.cursor);
-        request.query("from", &params.from);
-        request.query("limit", &params.limit);
-        request.query("path", &params.path);
-        request.query("request_id", &params.request_id);
-        request.query("status", &params.status);
-        request.query("status_max", &params.status_max);
-        request.query("status_min", &params.status_min);
-        request.query("to", &params.to);
-        Ok(request)
-    }
-
-    /// Расход платформы
-    ///
-    /// `GET /v1/workspaces/{ws}/platform/usage`
-    ///
-    /// Владелец и админ по сессии или ключ API, чей создатель всё ещё владелец или админ организации. По дням, ключам, моделям и компаниям, с токенами всех видов. Ключу не на все действующие компании — только его собственный расход, без разбивки по компаниям (by_company: null).
-    ///
-    /// Доступно по ключу API.
-    pub async fn get_usage(
-        self,
-        params: &PlatformGetUsageParams,
-    ) -> Result<Response<PlatformUsage>> {
-        let mut request = Request::new(Method::GET, "/v1/workspaces/{ws}/platform/usage");
-        request.query("from", &params.from);
-        request.query("to", &params.to);
-        self.client.execute(request).await
-    }
-}
-
-/// The optional parameters of [`ApiKeys::get_current_usage`].
-///
-/// Start from `Default::default()` (or `new()`) and set what you need with the
-/// methods of the same names, or assign the fields. The struct is
-/// `#[non_exhaustive]`: a parameter added by a later version of the API does
-/// not break your code.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct ApiKeysGetCurrentUsageParams {
-    /// Начало периода, ISO 8601 (включительно). Нет — 1-е число текущего месяца, 00:00 по Алматы
-    pub from: Option<String>,
-    /// Конец периода, ISO 8601 (не включительно); позже from и не дальше 400 дней от него. Нет — сейчас
-    pub to: Option<String>,
-}
-
-impl ApiKeysGetCurrentUsageParams {
-    /// No parameter set: the same as `Default::default()`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the `from` query parameter.
-    #[must_use]
-    pub fn from(mut self, value: impl Into<String>) -> Self {
-        self.from = Some(value.into());
-        self
-    }
-
-    /// Sets the `to` query parameter.
-    #[must_use]
-    pub fn to(mut self, value: impl Into<String>) -> Self {
-        self.to = Some(value.into());
-        self
-    }
-}
-
-/// The optional parameters of [`ApiKeys::get_usage`].
-///
-/// Start from `Default::default()` (or `new()`) and set what you need with the
-/// methods of the same names, or assign the fields. The struct is
-/// `#[non_exhaustive]`: a parameter added by a later version of the API does
-/// not break your code.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct ApiKeysGetUsageParams {
-    /// Начало периода, ISO 8601 (включительно). Нет — 1-е число текущего месяца, 00:00 по Алматы
-    pub from: Option<String>,
-    /// Конец периода, ISO 8601 (не включительно); позже from и не дальше 400 дней от него. Нет — сейчас
-    pub to: Option<String>,
-}
-
-impl ApiKeysGetUsageParams {
-    /// No parameter set: the same as `Default::default()`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the `from` query parameter.
-    #[must_use]
-    pub fn from(mut self, value: impl Into<String>) -> Self {
-        self.from = Some(value.into());
-        self
-    }
-
-    /// Sets the `to` query parameter.
-    #[must_use]
-    pub fn to(mut self, value: impl Into<String>) -> Self {
-        self.to = Some(value.into());
-        self
-    }
-}
-
-/// Сведения о текущем ключе API и статистика его расхода
+/// Сведения о текущем ключе API: права, срок, траты месяца и почему вызовы не пройдут
 #[derive(Debug, Clone, Copy)]
 pub struct ApiKeys<'a> {
     client: &'a Tungo,
@@ -721,46 +160,6 @@ impl ApiKeys<'_> {
     /// Доступно по ключу API.
     pub async fn get_current(self) -> Result<Response<ApiKeySelf>> {
         let request = Request::new(Method::GET, "/v1/api-key");
-        self.client.execute(request).await
-    }
-
-    /// Расход ключа, по которому пришёл запрос
-    ///
-    /// `GET /v1/api-key/usage`
-    ///
-    /// Только по ключу API; как GET /v1/workspaces/{ws}/api-keys/{id}/usage.
-    ///
-    /// Доступно по ключу API.
-    pub async fn get_current_usage(
-        self,
-        params: &ApiKeysGetCurrentUsageParams,
-    ) -> Result<Response<ApiKeyUsage>> {
-        let mut request = Request::new(Method::GET, "/v1/api-key/usage");
-        request.query("from", &params.from);
-        request.query("to", &params.to);
-        self.client.execute(request).await
-    }
-
-    /// Расход ключа за период
-    ///
-    /// `GET /v1/workspaces/{ws}/api-keys/{id}/usage`
-    ///
-    /// По умолчанию — с начала текущего месяца по Алматы до сейчас; период не больше 400 дней. По ключу API — только расход самого этого ключа (:id — его id).
-    ///
-    /// Доступ: Владелец или админ workspace; по ключу — свой.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `Владелец или админ workspace; по ключу — свой`.
-    pub async fn get_usage(
-        self,
-        id: &str,
-        params: &ApiKeysGetUsageParams,
-    ) -> Result<Response<ApiKeyUsage>> {
-        let mut request = Request::new(Method::GET, "/v1/workspaces/{ws}/api-keys/{id}/usage");
-        request.path_param("id", id)?;
-        request.query("from", &params.from);
-        request.query("to", &params.to);
         self.client.execute(request).await
     }
 }
@@ -1189,8 +588,6 @@ impl Webhooks<'_> {
     /// - `proposal.awaiting_approval` — Предложение (документ для 1С) готово и ждёт одобрения. blocked — есть блокеры, одобрить пока нельзя.
     /// - `proposal.written` — Предложение записано в 1С (документ создан или дополнен). onec_document_number — номер документа в 1С.
     /// - `proposal.failed` — Записать предложение в 1С не удалось. Причина — в карточке предложения (GET /v1/companies/{co}/proposals/{id}).
-    /// - `payment.succeeded` — Оплата Tungo картой прошла (подписка, пополнение, подключение компании). Суммы — в тиынах.
-    /// - `payment.failed` — Оплата Tungo картой не прошла. Суммы — в тиынах.
     /// - `automation.run.completed` — Запуск автоматизации закончился успешно. Итог для внешней системы: proposals — что подготовлено и записано в 1С (сумма, номер и дата документа), output — итог в форме сценария (output). Канал сообщения — id сценария (scn_…): адрес вебхука с channels получает только свои сценарии. Ход и ответ — в журнале запусков (GET /v1/companies/{co}/automations/runs).
     /// - `automation.run.failed` — Запуск автоматизации закончился ошибкой (или его процесс замолчал). Его можно повторить. Сюда же — сбой опроса DirectBank (action: directbank): 1С недоступна, подключение не оплачено, сбой разбора. Каждая попытка — своё событие (attempt).
     /// - `esf.incoming.received` — Входящие ЭСФ получены из ИС ЭСФ и разобраны пачкой (POST /v1/companies/{co}/batch/esf-purchases): сколько ЭСФ и сколько предложений поступления создано.
@@ -1201,7 +598,7 @@ impl Webhooks<'_> {
     /// - `automation.write_unknown` — Автоодобрение по правилу сценария писало документ в 1С, а исход записи неизвестен: 1С не ответила или процесс прервался посреди записи (запуск закрыт как брошенный — и тогда, когда сценарий удалили). Сумма остаётся в дневных потолках, повтор запуска ищет документ по метке \[AI P-…\] и второго не создаст. Проверьте документ в 1С или нажмите «Записать» в карточке предложения.
     /// - `automation.run.notice` — Шаг notify цепочки сценария: разработчику — что запуск дошёл до уведомления и почему (reason — условие шага: checks_found_issues — проверки нашли ошибки, previous_created_proposals — прошлый шаг подготовил предложения, previous_failed — прошлый шаг упал, always). Только номера и счётчики; подробности — GET /v1/companies/{co}/automations/runs/{id}. Канал сообщения — id сценария (scn_…).
     /// - `chat.turn.completed` — Ход чата по ключу API закончился, история записана. Только по факту хода, начатого ключом; ход из кабинета события не шлёт. Текста ответа и персональных данных в теле нет — ответ читайте по dialog_url. Ответ на вопрос ИИ (stop_reason был awaiting_user) — новое событие с тем же turn_no.
-    /// - `platform.balance_low` — Баланс платформы для разработчиков этим списанием опустился ниже порога (настройка платформы platform.billing). Пополнить — POST /v1/workspaces/{ws}/platform/purchases.
+    /// - `platform.balance_low` — Баланс платформы для разработчиков этим списанием опустился ниже порога (настройка платформы platform.billing). Пополняет владелец или админ организации в кабинете (раздел «Платформа»); остаток — GET /v1/workspaces/{ws}/platform/balance.
     /// - `platform.balance_exhausted` — Баланс платформы кончился этим списанием: следующие вызовы по ключам и автоматизации получат 402 platform_balance_exhausted.
     /// - `platform.cap_threshold_reached` — Траты платформы за месяц дошли до порога месячного потолка (spend.alert_thresholds_pct, по умолчанию 80%). Один раз на порог за месяц.
     /// - `onec.connection.changed` — Программа Tungo в офисе (связь с 1С компании) вышла на связь или пропала. reason — почему пропала: device_revoked (устройство отозвали), replaced (подключилась другая копия или привязано другое устройство), key_rotated (сменён ключ — программа сразу переподключится), access_lost (компания отключена, организация заблокирована), no_heartbeat (не отвечала на проверку связи), connection_lost (связь оборвалась: компьютер выключен, сеть), handshake_failed, server_unavailable, server_shutdown (сервер Tungo перезапускается — программа переподключится сама). Пока программы нет на связи, запись в 1С не идёт.
@@ -1350,22 +747,6 @@ impl Webhooks<'_> {
         request.idempotent();
         self.client.execute_empty(request).await
     }
-
-    /// Счётчик событий месяца
-    ///
-    /// `GET /v1/workspaces/{ws}/webhooks/usage`
-    ///
-    /// Сколько событий ушло за месяц и сколько не ушло сверх бесплатного числа тарифа (webhooks.monthly_free_messages). Считаются только события, которые есть кому получить: включённый адрес с подходящим фильтром типов и каналов. Не ушедшие не досылаются.
-    ///
-    /// Доступ: Владелец или админ workspace; ключ API — с правом webhooks.manage.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `Владелец или админ workspace; ключ API — с правом webhooks.manage`.
-    pub async fn get_usage(self) -> Result<Response<WebhookUsage>> {
-        let request = Request::new(Method::GET, "/v1/workspaces/{ws}/webhooks/usage");
-        self.client.execute(request).await
-    }
 }
 
 /// The optional parameters of [`Chat::list`].
@@ -1463,105 +844,6 @@ impl ChatListFilesParams {
     #[must_use]
     pub fn q(mut self, value: impl Into<String>) -> Self {
         self.q = Some(value.into());
-        self
-    }
-}
-
-/// The optional parameters of [`Chat::list_mentions`].
-///
-/// Start from `Default::default()` (or `new()`) and set what you need with the
-/// methods of the same names, or assign the fields. The struct is
-/// `#[non_exhaustive]`: a parameter added by a later version of the API does
-/// not break your code.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct ChatListMentionsParams {
-    /// Сколько на каждый вид: 1–20, по умолчанию 8
-    pub limit: Option<i64>,
-    /// Что ищем: часть номера, названия, имени; у контрагента — от 2 знаков (или БИН цифрами). Пусто — свежие предложения и задания
-    pub q: Option<String>,
-    /// Виды через запятую; по умолчанию все. `proposal` — предложение (документ для 1С), id — его номер P-000123; `counterparty` — контрагент из 1С компании, id — его ссылка из поиска; `batch` — задание пачки (разбор выписки, входящие ЭСФ), id — bat_…
-    pub types: Option<String>,
-}
-
-impl ChatListMentionsParams {
-    /// No parameter set: the same as `Default::default()`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the `limit` query parameter.
-    #[must_use]
-    pub fn limit(mut self, value: i64) -> Self {
-        self.limit = Some(value);
-        self
-    }
-
-    /// Sets the `q` query parameter.
-    #[must_use]
-    pub fn q(mut self, value: impl Into<String>) -> Self {
-        self.q = Some(value.into());
-        self
-    }
-
-    /// Sets the `types` query parameter.
-    #[must_use]
-    pub fn types(mut self, value: impl Into<String>) -> Self {
-        self.types = Some(value.into());
-        self
-    }
-}
-
-/// The optional parameters of [`Chat::get_rating_options`].
-///
-/// Start from `Default::default()` (or `new()`) and set what you need with the
-/// methods of the same names, or assign the fields. The struct is
-/// `#[non_exhaustive]`: a parameter added by a later version of the API does
-/// not break your code.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct ChatGetRatingOptionsParams {
-    /// Язык названий причин; по умолчанию ru
-    pub lang: Option<ListCompanyChatRatingOptionsLang>,
-}
-
-impl ChatGetRatingOptionsParams {
-    /// No parameter set: the same as `Default::default()`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the `lang` query parameter.
-    #[must_use]
-    pub fn lang(mut self, value: ListCompanyChatRatingOptionsLang) -> Self {
-        self.lang = Some(value);
-        self
-    }
-}
-
-/// The optional parameters of [`Chat::list_suggestions`].
-///
-/// Start from `Default::default()` (or `new()`) and set what you need with the
-/// methods of the same names, or assign the fields. The struct is
-/// `#[non_exhaustive]`: a parameter added by a later version of the API does
-/// not break your code.
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct ChatListSuggestionsParams {
-    /// Язык текстов — язык интерфейса кабинета. Не передан — язык ответов ИИ из профиля (`kk` — по-казахски, иначе по-русски)
-    pub lang: Option<ListCompanyChatSuggestionsLang>,
-}
-
-impl ChatListSuggestionsParams {
-    /// No parameter set: the same as `Default::default()`.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets the `lang` query parameter.
-    #[must_use]
-    pub fn lang(mut self, value: ListCompanyChatSuggestionsLang) -> Self {
-        self.lang = Some(value);
         self
     }
 }
@@ -1765,68 +1047,6 @@ impl Chat<'_> {
         Ok(request)
     }
 
-    /// Что можно упомянуть через «@»
-    ///
-    /// `GET /v1/companies/{co}/chat/mentions`
-    ///
-    /// Поиск для списка упоминаний в поле ввода. Находит только то, что человек вправе открыть: предложения и задания — по праву company.read (задания — всех авторов компании; по ключу API — только начатые этим ключом), контрагентов — в 1С этой компании. Модель не вызывается.
-    ///
-    /// Доступ: chat.use.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `chat.use`.
-    pub async fn list_mentions(
-        self,
-        params: &ChatListMentionsParams,
-    ) -> Result<Response<ChatMentionSearch>> {
-        let mut request = Request::new(Method::GET, "/v1/companies/{co}/chat/mentions");
-        request.query("limit", &params.limit);
-        request.query("q", &params.q);
-        request.query("types", &params.types);
-        self.client.execute(request).await
-    }
-
-    /// Что нужно форме оценки: причины «вниз» и предел комментария
-    ///
-    /// `GET /v1/companies/{co}/chat/rating-options`
-    ///
-    /// Причины задаёт настройка платформы; названия — на языке lang. Список меняется редко: достаточно прочитать раз за сеанс.
-    ///
-    /// Доступ: chat.use.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `chat.use`.
-    pub async fn get_rating_options(
-        self,
-        params: &ChatGetRatingOptionsParams,
-    ) -> Result<Response<ChatRatingOptions>> {
-        let mut request = Request::new(Method::GET, "/v1/companies/{co}/chat/rating-options");
-        request.query("lang", &params.lang);
-        self.client.execute(request).await
-    }
-
-    /// Подсказки пустого чата
-    ///
-    /// `GET /v1/companies/{co}/chat/suggestions`
-    ///
-    /// Что спросить в этой компании сейчас: разделы и карточки с готовыми текстами — кабинет рисует их как есть. Содержимое — настройка платформы, меняется без выката. Набор зависит от того, подключена ли 1С, есть ли документы, ждущие решения, от прав человека и от календаря: сезонные карточки появляются в свои недели сами, годы, кварталы и месяцы в текстах подставлены на сегодня по времени Алматы. Модель не вызывается, расхода нет.
-    ///
-    /// Доступ: chat.use.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `chat.use`.
-    pub async fn list_suggestions(
-        self,
-        params: &ChatListSuggestionsParams,
-    ) -> Result<Response<ChatSuggestions>> {
-        let mut request = Request::new(Method::GET, "/v1/companies/{co}/chat/suggestions");
-        request.query("lang", &params.lang);
-        self.client.execute(request).await
-    }
-
     /// Начать загрузку архива к сообщению
     ///
     /// `POST /v1/companies/{co}/chat/uploads`
@@ -1896,28 +1116,6 @@ impl Chat<'_> {
     pub async fn get(self, id: &str) -> Result<Response<ChatDialog>> {
         let mut request = Request::new(Method::GET, "/v1/companies/{co}/chat/{id}");
         request.path_param("id", id)?;
-        self.client.execute(request).await
-    }
-
-    /// Переименовать свой разговор
-    ///
-    /// `PATCH /v1/companies/{co}/chat/{id}`
-    ///
-    /// Название видно в списке разговоров и в карточке разговора. Пустая строка — вернуть автоматическое название (от ИИ, а пока его нет — первый вопрос). Пока ход идёт на другом сервере Tungo — 409 turn_in_progress (повторить после ответа); разговор только что изменился — 409 dialog_changed.
-    ///
-    /// Доступ: chat.use.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `chat.use`.
-    pub async fn update(
-        self,
-        id: &str,
-        body: &ChatDialogPatch,
-    ) -> Result<Response<ChatDialogRenamed>> {
-        let mut request = Request::new(Method::PATCH, "/v1/companies/{co}/chat/{id}");
-        request.path_param("id", id)?;
-        request.json(body)?;
         self.client.execute(request).await
     }
 
@@ -2018,95 +1216,24 @@ impl Chat<'_> {
         self.client.execute_stream(request).await
     }
 
-    /// Оценить ответ ИИ: палец вверх или вниз
+    /// Скачать файл, собранный ИИ
     ///
-    /// `PUT /v1/companies/{co}/chat/{id}/messages/{turn}/rating`
+    /// `GET /v1/companies/{co}/chat/{id}/files/{file}`
     ///
-    /// Один голос на ответ: повторный PUT заменяет оценку (так же дописывают причину и комментарий). Оценить можно только законченный ответ своего разговора; идущий ход и несуществующий номер — 404 message_not_found. Поставленная оценка возвращается в истории (rating у сообщения). Отказы: 400 rating_comment_too_long — комментарий длиннее предела; 400 rating_reason_unknown — такой причины нет в списке; 400 rating_reason_not_allowed — причина у оценки up; 404 — разговор чужой или не найден.
-    ///
-    /// Доступ: chat.use.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `chat.use`.
-    pub async fn rate_message(
-        self,
-        id: &str,
-        turn: &str,
-        body: &ChatMessageRatingBody,
-    ) -> Result<Response<ChatMessageRated>> {
-        let mut request = Request::new(
-            Method::PUT,
-            "/v1/companies/{co}/chat/{id}/messages/{turn}/rating",
-        );
-        request.path_param("id", id)?;
-        request.path_param("turn", turn)?;
-        request.json(body)?;
-        self.client.execute(request).await
-    }
-
-    /// Снять свою оценку ответа
-    ///
-    /// `DELETE /v1/companies/{co}/chat/{id}/messages/{turn}/rating`
-    ///
-    /// Оценки не было — всё равно 200.
+    /// Файл из события file (и блока file истории): Excel, Word, PDF или CSV. Скачать может только владелец разговора — как сам разговор; удалили разговор — файла больше нет (404). Ответ — сам файл: Content-Disposition attachment, русское имя — в filename* (UTF-8), латинское запасное — в filename. В Excel формула одна — «Итого» (СУММ), значения из 1С формулами не становятся.
     ///
     /// Доступ: chat.use.
     ///
     /// Доступно по ключу API.
     ///
     /// Required permission: `chat.use`.
-    pub async fn delete_message_rating(
-        self,
-        id: &str,
-        turn: &str,
-    ) -> Result<Response<ChatMessageRated>> {
-        let mut request = Request::new(
-            Method::DELETE,
-            "/v1/companies/{co}/chat/{id}/messages/{turn}/rating",
-        );
+    ///
+    /// Returns the downloaded file: its bytes, the file name of the `Content-Disposition` header and the `Content-Type`. The whole file is read into memory.
+    pub async fn download_file(self, id: &str, file: &str) -> Result<Response<DownloadedFile>> {
+        let mut request = Request::new(Method::GET, "/v1/companies/{co}/chat/{id}/files/{file}");
         request.path_param("id", id)?;
-        request.path_param("turn", turn)?;
-        self.client.execute(request).await
-    }
-
-    /// Оценить разговор целиком: от 1 до 5
-    ///
-    /// `PUT /v1/companies/{co}/chat/{id}/rating`
-    ///
-    /// Повторный PUT заменяет оценку. В разговоре без единого ответа — 409 dialog_not_ratable. После оценки предложение оценить (rating_prompt) в этом разговоре больше не приходит. Отказы: 400 rating_comment_too_long — комментарий длиннее предела; 400 rating_reason_unknown — такой причины нет в списке; 400 rating_reason_not_allowed — причина у оценки up; 404 — разговор чужой или не найден.
-    ///
-    /// Доступ: chat.use.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `chat.use`.
-    pub async fn rate(
-        self,
-        id: &str,
-        body: &ChatDialogRatingBody,
-    ) -> Result<Response<ChatDialogRated>> {
-        let mut request = Request::new(Method::PUT, "/v1/companies/{co}/chat/{id}/rating");
-        request.path_param("id", id)?;
-        request.json(body)?;
-        self.client.execute(request).await
-    }
-
-    /// Не сейчас: закрыть предложение оценить разговор
-    ///
-    /// `POST /v1/companies/{co}/chat/{id}/rating/dismiss`
-    ///
-    /// В этом разговоре предложение больше не появится, в других — не раньше срока из настройки. Уже поставленная оценка остаётся. Тела нет.
-    ///
-    /// Доступ: chat.use.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `chat.use`.
-    pub async fn dismiss_rating(self, id: &str) -> Result<Response<ChatRatingDismissed>> {
-        let mut request = Request::new(Method::POST, "/v1/companies/{co}/chat/{id}/rating/dismiss");
-        request.path_param("id", id)?;
-        self.client.execute(request).await
+        request.path_param("file", file)?;
+        self.client.execute_download(request).await
     }
 
     /// Остановить ход или закрыть открытый вопрос
@@ -2123,31 +1250,6 @@ impl Chat<'_> {
     pub async fn stop(self, id: &str) -> Result<Response<ChatStopResult>> {
         let mut request = Request::new(Method::POST, "/v1/companies/{co}/chat/{id}/stop");
         request.path_param("id", id)?;
-        self.client.execute(request).await
-    }
-
-    /// Перевести размышление на русский
-    ///
-    /// `POST /v1/companies/{co}/chat/{id}/thinking/{tid}/translate`
-    ///
-    /// Модель часто рассуждает по-английски. Блок не по-русски приходит оригиналом с translate_id (событие thinking и thinking_parts истории); перевод — этим запросом, когда человек раскрыл шаги ответа. Перевод — вызов модели за счёт того же человека и с теми же лимитами, что ход (402/429 — как у POST …/chat); переведённый блок запоминается в разговоре — повторный запрос бесплатен (cached: true). Блок идущего хода в разговор ещё не записан — 404, повторить после ответа; перевод не получился — 503, повторить позже. Только свой разговор, как GET …/chat/{id}.
-    ///
-    /// Доступ: chat.use.
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `chat.use`.
-    pub async fn translate_thinking(
-        self,
-        id: &str,
-        tid: &str,
-    ) -> Result<Response<ChatThinkingTranslation>> {
-        let mut request = Request::new(
-            Method::POST,
-            "/v1/companies/{co}/chat/{id}/thinking/{tid}/translate",
-        );
-        request.path_param("id", id)?;
-        request.path_param("tid", tid)?;
         self.client.execute(request).await
     }
 }
@@ -2256,6 +1358,33 @@ impl ProposalsListParams {
     #[must_use]
     pub fn status(mut self, value: impl Into<String>) -> Self {
         self.status = Some(value.into());
+        self
+    }
+}
+
+/// The optional parameters of [`Proposals::export`].
+///
+/// Start from `Default::default()` (or `new()`) and set what you need with the
+/// methods of the same names, or assign the fields. The struct is
+/// `#[non_exhaustive]`: a parameter added by a later version of the API does
+/// not break your code.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct ProposalsExportParams {
+    /// Формат файла: xlsx — Excel (все листы); csv — первый лист (UTF-8 с BOM, разделитель — точка с запятой); pdf — все листы разделами на A4 (application/pdf, шрифт вложен: кириллица и казахские буквы). По умолчанию xlsx
+    pub format: Option<GetCompanyProposalExportFormat>,
+}
+
+impl ProposalsExportParams {
+    /// No parameter set: the same as `Default::default()`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the `format` query parameter.
+    #[must_use]
+    pub fn format(mut self, value: GetCompanyProposalExportFormat) -> Self {
+        self.format = Some(value);
         self
     }
 }
@@ -2391,6 +1520,30 @@ impl Proposals<'_> {
         }
         request.idempotent();
         self.client.execute(request).await
+    }
+
+    /// Скачать документ файлом
+    ///
+    /// `GET /v1/companies/{co}/proposals/{id}/export`
+    ///
+    /// Карточка предложения таблицей: лист «Документ» — реквизиты, лист «Строки» — товары и услуги, лист «Проводки» — ожидаемые и (у записанного) фактические. Ответ — сам файл (Content-Disposition: attachment, имя — латиницей из номера: tungo-….xlsx, .csv или .pdf). Ячейки формулами не становятся: в Excel пишутся только текст и числа, в CSV значение, начинающееся с = + - @, получает апостроф, в PDF всё — текст. Суммы — тенге числом, даты — ГГГГ-ММ-ДД, во всех форматах одинаково.
+    ///
+    /// Доступ: company.read.
+    ///
+    /// Доступно по ключу API.
+    ///
+    /// Required permission: `company.read`.
+    ///
+    /// Returns the downloaded file: its bytes, the file name of the `Content-Disposition` header and the `Content-Type`. The whole file is read into memory.
+    pub async fn export(
+        self,
+        id: &str,
+        params: &ProposalsExportParams,
+    ) -> Result<Response<DownloadedFile>> {
+        let mut request = Request::new(Method::GET, "/v1/companies/{co}/proposals/{id}/export");
+        request.path_param("id", id)?;
+        request.query("format", &params.format);
+        self.client.execute_download(request).await
     }
 
     /// Отклонить с причиной
@@ -2649,6 +1802,33 @@ impl BatchesListParams {
     }
 }
 
+/// The optional parameters of [`Batches::export`].
+///
+/// Start from `Default::default()` (or `new()`) and set what you need with the
+/// methods of the same names, or assign the fields. The struct is
+/// `#[non_exhaustive]`: a parameter added by a later version of the API does
+/// not break your code.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct BatchesExportParams {
+    /// Формат файла: xlsx — Excel (все листы); csv — первый лист (UTF-8 с BOM, разделитель — точка с запятой); pdf — все листы разделами на A4 (application/pdf, шрифт вложен: кириллица и казахские буквы). По умолчанию xlsx
+    pub format: Option<GetCompanyBatchExportFormat>,
+}
+
+impl BatchesExportParams {
+    /// No parameter set: the same as `Default::default()`.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the `format` query parameter.
+    #[must_use]
+    pub fn format(mut self, value: GetCompanyBatchExportFormat) -> Self {
+        self.format = Some(value);
+        self
+    }
+}
+
 /// The optional parameters of [`Batches::list_statements`].
 ///
 /// Start from `Default::default()` (or `new()`) and set what you need with the
@@ -2819,6 +1999,30 @@ impl Batches<'_> {
         let mut request = Request::new(Method::GET, "/v1/companies/{co}/batch/{id}/events");
         request.path_param("id", id)?;
         self.client.execute_stream(request).await
+    }
+
+    /// Скачать результат задания файлом
+    ///
+    /// `GET /v1/companies/{co}/batch/{id}/export`
+    ///
+    /// Разбор выписки или пачки ЭСФ таблицей: лист «Документы» — строка, предложение, статус, сумма, предупреждения, что мешает записи (и строки, которые решает человек); лист «Выписка» — счёт, банк, период и остатки (только у задания по файлу выписки). Данные те же, что в сводке задания, на момент скачивания; номер счёта — только со скрытой серединой. Скачать может любой участник компании с правом company.read, не только автор задания; по ключу API — только задание, начатое этим ключом (чужое — 404). Ответ — сам файл (Content-Disposition: attachment, имя — латиницей из номера: tungo-….xlsx, .csv или .pdf). Ячейки формулами не становятся: в Excel пишутся только текст и числа, в CSV значение, начинающееся с = + - @, получает апостроф, в PDF всё — текст. Суммы — тенге числом, даты — ГГГГ-ММ-ДД, во всех форматах одинаково.
+    ///
+    /// Доступ: company.read.
+    ///
+    /// Доступно по ключу API.
+    ///
+    /// Required permission: `company.read`.
+    ///
+    /// Returns the downloaded file: its bytes, the file name of the `Content-Disposition` header and the `Content-Type`. The whole file is read into memory.
+    pub async fn export(
+        self,
+        id: &str,
+        params: &BatchesExportParams,
+    ) -> Result<Response<DownloadedFile>> {
+        let mut request = Request::new(Method::GET, "/v1/companies/{co}/batch/{id}/export");
+        request.path_param("id", id)?;
+        request.query("format", &params.format);
+        self.client.execute_download(request).await
     }
 
     /// Остановить задание
@@ -3911,26 +3115,6 @@ impl Automations<'_> {
         let request = Request::new(Method::GET, "/v1/companies/{co}/autonomy");
         self.client.execute(request).await
     }
-
-    /// Изменить доверие ИИ в компании
-    ///
-    /// `PUT /v1/companies/{co}/autonomy`
-    ///
-    /// Замена целиком: не переданный вид — L1, null потолка — умолчание платформы. ПОДНЯТЬ (уровень выше, потолок больше) может только владелец или админ организации из кабинета (сессия); ключ API — никогда (permission_error, code autonomy_raise_requires_session). СНИЗИТЬ может и владелец/админ, и тот, кто управляет автоматизациями, и ключ с automations.manage — это рубильник разработчика. Отмена документа, подпись ЭСФ и закрытие месяца не поднимаются никогда (revert в levels — 400). Каждое изменение — запись в журнале аудита и событие company.autonomy.changed. Предложение пишется само, только если доверие поднято и при его сборке, и сейчас.
-    ///
-    /// Доступ: workspace owner/admin (поднять) | automations.manage (снизить).
-    ///
-    /// Доступно по ключу API.
-    ///
-    /// Required permission: `workspace owner/admin (поднять) | automations.manage (снизить)`.
-    pub async fn put_autonomy(
-        self,
-        body: &CompanyAutonomyInput,
-    ) -> Result<Response<CompanyAutonomy>> {
-        let mut request = Request::new(Method::PUT, "/v1/companies/{co}/autonomy");
-        request.json(body)?;
-        self.client.execute(request).await
-    }
 }
 
 /// Публичная проверка электронной подписи документов Tungo: по коду, по файлу, по блоку QR и ключи подписи (без ключа API)
@@ -4000,29 +3184,6 @@ impl Verification<'_> {
         let mut request = Request::new(Method::POST, "/v1/public/verify/{code}/check");
         request.path_param("code", code)?;
         request.json(body)?;
-        request.auth(Auth::None);
-        self.client.execute(request).await
-    }
-}
-
-/// Публичный список загрузок: расширение 1С и Tungo Connector (без ключа API)
-#[derive(Debug, Clone, Copy)]
-pub struct Releases<'a> {
-    client: &'a Tungo,
-}
-
-impl Releases<'_> {
-    /// Что скачать
-    ///
-    /// `GET /v1/public/downloads`
-    ///
-    /// Последние выпуски расширения Tungo для 1С и Tungo Connector — для «Скачать» в кабинете и на tungo.kz/download. Ядро раз в 10 минут читает публичный TungoAI/tungo-releases; новый выпуск появляется здесь сам. Держать в кэше 5 минут (Cache-Control: public, max-age=300).
-    ///
-    /// Открыто всем: сессия и ключ API не нужны. Ответ одинаков для всех, CORS открыт (Access-Control-Allow-Origin: *).
-    ///
-    /// This operation is public: the API key is not sent.
-    pub async fn list(self) -> Result<Response<Downloads>> {
-        let mut request = Request::new(Method::GET, "/v1/public/downloads");
         request.auth(Auth::None);
         self.client.execute(request).await
     }

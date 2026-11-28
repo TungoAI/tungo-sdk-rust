@@ -7,10 +7,11 @@ use std::error::Error as _;
 use std::time::{Duration, Instant};
 
 use common::{Mock, Reply};
+use tungo_sdk::resources::{BatchesExportParams, ProposalsExportParams};
 use tungo_sdk::types::{
-    ApproveBatchCompanyProposalsResponse, ApproveRequest, AutomationStateInput,
-    BatchApproveRequest, ChatDialogPatch, ChatMessageRequest, WebhookEndpointCreate,
-    WebhookEndpointPatch,
+    ApproveBatchCompanyProposalsResponse, ApproveRequest, AutomationHookCreate,
+    AutomationStateInput, BatchApproveRequest, ChatMessageRequest, GetCompanyProposalExportFormat,
+    WebhookEndpointCreate, WebhookEndpointPatch,
 };
 use tungo_sdk::{ApiErrorKind, Error, HookPayload, RequestOptions, Tungo};
 
@@ -79,14 +80,14 @@ async fn the_version_matches_the_crate_version() {
 
 #[tokio::test]
 async fn public_operations_do_not_send_the_api_key() {
-    let mock = Mock::always(200, r#"{"data":[]}"#).await;
+    let mock = Mock::always(200, r#"{"keys":[]}"#).await;
     // Even with default headers that carry credentials.
     let client = mock
         .builder()
         .default_header("authorization", "Bearer leaked")
         .build()
         .expect("client");
-    client.platform().list_usage_rates().await.expect("rates");
+    client.verification().list_keys().await.expect("keys");
     let request = mock.last();
     assert_eq!(request.header("x-api-key"), None);
     assert_eq!(request.header("authorization"), None);
@@ -97,11 +98,7 @@ async fn public_operations_do_not_send_the_api_key() {
         .base_url(&mock.url)
         .build()
         .expect("client");
-    anonymous
-        .platform()
-        .list_usage_rates()
-        .await
-        .expect("rates");
+    anonymous.verification().list_keys().await.expect("keys");
     assert_eq!(mock.count(), 2);
 }
 
@@ -138,7 +135,7 @@ async fn a_missing_company_or_workspace_fails_before_any_request() {
     );
     let error = client
         .webhooks()
-        .get_usage()
+        .list_event_types()
         .await
         .expect_err("no workspace");
     assert!(
@@ -238,9 +235,9 @@ async fn bodies_tell_null_from_absent() {
     );
 
     // A required property is always sent; a required-only body has no extras.
-    let rename = ChatDialogPatch::new("Квартал");
-    let _ = client.chat().update("dlg_1", &rename).await;
-    assert_eq!(mock.last().text(), r#"{"title":"Квартал"}"#);
+    let hook = AutomationHookCreate::new("Квартал");
+    let _ = client.automations().create_hook(&hook).await;
+    assert_eq!(mock.last().text(), r#"{"name":"Квартал"}"#);
 }
 
 #[tokio::test]
@@ -685,6 +682,136 @@ async fn the_hook_token_never_appears_in_an_error() {
         source = inner.source();
     }
     assert!(!text.contains(token), "{text}");
+}
+
+// --------------------------------------------------------------- downloads
+
+const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const DISPOSITION: &str =
+    "attachment; filename=\"Otchet.xlsx\"; filename*=UTF-8''%D0%9E%D1%82%D1%87%D1%91%D1%82.xlsx";
+const FILE_BYTES: &[u8] = &[
+    0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x80, 0x0d, 0x0a, 0x00,
+];
+
+fn file_reply(disposition: Option<&str>) -> Reply {
+    let mut headers = vec![
+        ("content-type".to_owned(), XLSX.to_owned()),
+        ("x-request-id".to_owned(), "req_file_1".to_owned()),
+    ];
+    if let Some(value) = disposition {
+        headers.push(("content-disposition".to_owned(), value.to_owned()));
+    }
+    Reply::Full {
+        status: 200,
+        headers,
+        body: FILE_BYTES.to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn a_download_returns_the_bytes_the_name_and_the_type() {
+    let mock = Mock::start(|_, _| file_reply(Some(DISPOSITION))).await;
+    let params = ProposalsExportParams::new().format(GetCompanyProposalExportFormat::Pdf);
+    let file = mock
+        .client()
+        .proposals()
+        .export("pr_1", &params)
+        .await
+        .expect("file");
+
+    assert_eq!(
+        file.content, FILE_BYTES,
+        "the bytes are passed through untouched"
+    );
+    assert_eq!(file.filename.as_deref(), Some("Отчёт.xlsx"));
+    assert_eq!(file.content_type.as_deref(), Some(XLSX));
+    assert_eq!(file.request_id(), Some("req_file_1"));
+    assert_eq!(file.status(), 200);
+    assert_eq!(file.len(), FILE_BYTES.len());
+    let debug = format!("{:?}", *file);
+    assert!(debug.contains("content_bytes: 11"), "{debug}");
+    assert!(
+        !debug.contains("255"),
+        "Debug does not dump the bytes: {debug}"
+    );
+
+    let request = mock.last();
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.path(), "/v1/companies/co_1/proposals/pr_1/export");
+    assert_eq!(request.query(), "format=pdf");
+    assert_eq!(request.header("accept"), Some("*/*"));
+    assert_eq!(request.header("x-api-key"), Some("tg_test_SECRETKEY123"));
+
+    let content = file.into_inner().into_content();
+    assert_eq!(content, FILE_BYTES);
+}
+
+#[tokio::test]
+async fn a_download_without_a_disposition_has_no_name() {
+    let mock = Mock::start(|_, _| file_reply(None)).await;
+    let file = mock
+        .client()
+        .chat()
+        .download_file("dlg_1", "f 1.xlsx")
+        .await
+        .expect("file");
+    assert_eq!(file.filename, None);
+    assert_eq!(file.content, FILE_BYTES);
+    assert_eq!(file.content_type.as_deref(), Some(XLSX));
+    let request = mock.last();
+    assert_eq!(
+        request.target,
+        "/v1/companies/co_1/chat/dlg_1/files/f%201.xlsx"
+    );
+    assert_eq!(request.header("accept"), Some("*/*"));
+
+    // Without a format the query stays empty.
+    mock.client()
+        .batches()
+        .export("bt_1", &BatchesExportParams::new())
+        .await
+        .expect("file");
+    assert_eq!(mock.last().target, "/v1/companies/co_1/batch/bt_1/export");
+}
+
+#[tokio::test]
+async fn a_failed_download_is_a_typed_api_error() {
+    let mock = Mock::start(|_, _| {
+        Reply::json(
+            404,
+            r#"{"type":"error","error":{"type":"not_found_error","message":"Файла нет"},"request_id":"req_404_file"}"#,
+        )
+    })
+    .await;
+    let error = mock
+        .client()
+        .chat()
+        .download_file("dlg_1", "gone.xlsx")
+        .await
+        .expect_err("404");
+    assert_eq!(error.kind(), Some(ApiErrorKind::NotFound));
+    assert_eq!(error.status(), Some(404));
+    assert_eq!(error.request_id(), Some("req_404_file"));
+    assert_eq!(mock.count(), 1, "a 404 is not retried");
+}
+
+#[tokio::test]
+async fn a_download_is_retried_after_a_503() {
+    let mock = Mock::start(|_, index| match index {
+        0 => Reply::error(503, "unavailable_error", "busy", "busy")
+            .with_header("retry-after-ms", "10"),
+        _ => file_reply(Some(DISPOSITION)),
+    })
+    .await;
+    let file = mock
+        .client()
+        .batches()
+        .export("bt_1", &BatchesExportParams::new())
+        .await
+        .expect("file");
+    assert_eq!(file.content, FILE_BYTES);
+    assert_eq!(file.filename.as_deref(), Some("Отчёт.xlsx"));
+    assert_eq!(mock.count(), 2);
 }
 
 // ----------------------------------------------------------------- retries

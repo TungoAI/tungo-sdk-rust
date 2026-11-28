@@ -79,11 +79,11 @@ pub struct ApiKey {
     pub status: ApiKeyStatus,
     /// Организация ключа (ws_…)
     pub workspace_id: String,
-    /// Предел записи в 1С по ключу: какие виды документов ключ может одобрять (как kinds правила автоодобрения: sale, purchase, bank_receipt, bank_payment, counterparty, contract, inventory_writeoff, cash_order_in, cash_order_out, advance_report, revert). null — любые. Без всех трёх пределов ключ с proposals.approve пишет в 1С без ограничений — тогда в ответе предупреждение write_unlimited
+    /// Предел записи в 1С по ключу: какие виды документов ключ может одобрять (как kinds правила автоодобрения: sale, purchase, bank_receipt, bank_payment, counterparty, contract, inventory_writeoff, cash_order_in, cash_order_out, advance_report, revert). null — любые
     pub write_kinds: Option<Vec<String>>,
-    /// Предел записи в 1С по ключу: сумма всех документов, одобренных ключом за день по Алматы, в тиынах. Документ с неизвестным исходом записи (1С не ответила) тоже считается. null — без предела
+    /// Предел записи в 1С по ключу: сумма всех документов, одобренных ключом за день по Алматы, в тиынах. Документ с неизвестным исходом записи (1С не ответила) тоже считается. Обязателен для ключа с proposals.approve (иначе 400, error.code write_limits_required); null — только у ключа без этого права
     pub write_max_amount_per_day_tiyn: Option<i64>,
-    /// Предел записи в 1С по ключу: потолок суммы одного документа, который ключ одобряет (approve, approve-batch), в тиынах (1 ₸ = 100 тиын). Документ дороже или без известной суммы ключ не запишет (403, error.code key_write_limit) — его запишет человек. null — без предела
+    /// Предел записи в 1С по ключу: потолок суммы одного документа, который ключ одобряет (approve, approve-batch), в тиынах (1 ₸ = 100 тиын). Документ дороже или без известной суммы ключ не запишет (403, error.code key_write_limit) — его запишет человек. Обязателен для ключа с proposals.approve (иначе 400, error.code write_limits_required); null — только у ключа без этого права
     pub write_max_amount_per_document_tiyn: Option<i64>,
 }
 
@@ -160,11 +160,11 @@ pub struct ApiKeySelf {
     pub workspace: ApiKeySelfWorkspace,
     /// Организация ключа (ws_…)
     pub workspace_id: String,
-    /// Предел записи в 1С по ключу: какие виды документов ключ может одобрять (как kinds правила автоодобрения: sale, purchase, bank_receipt, bank_payment, counterparty, contract, inventory_writeoff, cash_order_in, cash_order_out, advance_report, revert). null — любые. Без всех трёх пределов ключ с proposals.approve пишет в 1С без ограничений — тогда в ответе предупреждение write_unlimited
+    /// Предел записи в 1С по ключу: какие виды документов ключ может одобрять (как kinds правила автоодобрения: sale, purchase, bank_receipt, bank_payment, counterparty, contract, inventory_writeoff, cash_order_in, cash_order_out, advance_report, revert). null — любые
     pub write_kinds: Option<Vec<String>>,
-    /// Предел записи в 1С по ключу: сумма всех документов, одобренных ключом за день по Алматы, в тиынах. Документ с неизвестным исходом записи (1С не ответила) тоже считается. null — без предела
+    /// Предел записи в 1С по ключу: сумма всех документов, одобренных ключом за день по Алматы, в тиынах. Документ с неизвестным исходом записи (1С не ответила) тоже считается. Обязателен для ключа с proposals.approve (иначе 400, error.code write_limits_required); null — только у ключа без этого права
     pub write_max_amount_per_day_tiyn: Option<i64>,
-    /// Предел записи в 1С по ключу: потолок суммы одного документа, который ключ одобряет (approve, approve-batch), в тиынах (1 ₸ = 100 тиын). Документ дороже или без известной суммы ключ не запишет (403, error.code key_write_limit) — его запишет человек. null — без предела
+    /// Предел записи в 1С по ключу: потолок суммы одного документа, который ключ одобряет (approve, approve-batch), в тиынах (1 ₸ = 100 тиын). Документ дороже или без известной суммы ключ не запишет (403, error.code key_write_limit) — его запишет человек. Обязателен для ключа с proposals.approve (иначе 400, error.code write_limits_required); null — только у ключа без этого права
     pub write_max_amount_per_document_tiyn: Option<i64>,
 }
 
@@ -247,78 +247,6 @@ string_enum! {
         Expired = "expired",
         Revoked = "revoked",
     }
-}
-
-/// Расход ключа на ИИ за период: итоги, по дням, моделям и компаниям; суммы — в тиынах.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ApiKeyUsage {
-    /// По компаниям
-    pub by_company: Vec<ApiKeyUsageByCompanyItem>,
-    /// По дням (только дни с вызовами), по возрастанию даты — для графика
-    pub by_day: Vec<ApiKeyUsageByDayItem>,
-    /// По моделям ИИ, по алфавиту
-    pub by_model: Vec<ApiKeyUsageByModelItem>,
-    /// Начало периода, ISO 8601 UTC (включительно)
-    pub from: String,
-    /// Ключ (key_…)
-    pub key_id: String,
-    pub month: ApiKeyMonth,
-    /// Конец периода, ISO 8601 UTC (не включительно)
-    pub to: String,
-    /// Итоги за период
-    pub totals: ApiKeyUsageTotals,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ApiKeyUsageByCompanyItem {
-    /// Компания (co_…); null — вызовы не по компании
-    pub company_id: Option<String>,
-    /// Стоимость в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cost_tiyn: i64,
-    /// Сколько вызовов ИИ
-    pub requests: i64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ApiKeyUsageByDayItem {
-    /// Стоимость в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cost_tiyn: i64,
-    /// День по Алматы, ГГГГ-ММ-ДД (календарная дата, без пояса — не переводить)
-    pub day: String,
-    /// Сколько вызовов ИИ
-    pub requests: i64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ApiKeyUsageByModelItem {
-    /// Стоимость в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cost_tiyn: i64,
-    /// Модель ИИ: tungo-1-flash, tungo-1, tungo-1-deep (tungo-search, tungo-legacy)
-    pub model: String,
-    /// Сколько вызовов ИИ
-    pub requests: i64,
-}
-
-/// Итоги за период
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ApiKeyUsageTotals {
-    /// Токены, прочитанные из кэша модели (намного дешевле обычных входных)
-    pub cache_read_tokens: i64,
-    /// Токены, записанные в кэш модели (дороже обычных входных, зато следующие вызовы дешевле)
-    pub cache_write_tokens: i64,
-    /// Стоимость всех вызовов в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cost_tiyn: i64,
-    /// Токены, отправленные модели (вопрос и контекст). Токен — кусочек текста, по ним считается цена
-    pub input_tokens: i64,
-    /// Токены ответа модели
-    pub output_tokens: i64,
-    /// Сколько вызовов ИИ за период
-    pub requests: i64,
 }
 
 /// Одобрить пачку предложений
@@ -470,743 +398,6 @@ pub struct ApproveRequest {
     /// true (по умолчанию) — записать и провести; false — записать черновиком без проведения. Только true/false: другое — 400
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post: Option<bool>,
-}
-
-/// Запись журнала организации: кто, когда и что сделал.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct AuditEntry {
-    /// Код действия вида «объект.действие». Текст для человека собирайте сами на его языке: по этому коду и параметрам из data (ниже — что значит каждый код). Значения:
-    /// - `company.created` — Компания заведена
-    /// - `company.updated` — Карточка компании изменена
-    /// - `company.archived` — Компания убрана в архив
-    /// - `company.unarchived` — Компания возвращена из архива
-    /// - `company.member_added` — Сотруднику дан доступ к компании
-    /// - `company.member_role_changed` — Роль сотрудника в компании изменена
-    /// - `company.member_removed` — Доступ сотрудника к компании снят
-    /// - `company.onboarding_waived` — Подключение компании без оплаты
-    /// - `company.onboarding_unwaived` — Подключение без оплаты отменено
-    /// - `company.onec_connected` — Подключена 1С
-    /// - `company.onec_updated` — Подключение 1С изменено
-    /// - `company.onec_copy_uploaded` — Загружена копия базы 1С
-    /// - `company.onec_copy_held` — Копия базы 1С собрана, но не подключена: пока она собиралась, подключили другое
-    /// - `company.onec_connector_code_created` — Выдан код привязки программы в офисе
-    /// - `company.onec_connector_paired` — Программа в офисе привязана
-    /// - `company.onec_connector_rotated` — Ключ программы в офисе заменён
-    /// - `company.onec_connector_rotate_refused` — Отказ в повторе смены ключа программы в офисе: прежний ключ без метки той смены
-    /// - `company.onec_connector_revoked` — Программа в офисе отвязана
-    /// - `company.onec_connector_unpaired` — Программа в офисе отключена на самом компьютере
-    /// - `company.onec_connector_replaced` — Программа в офисе заменена новой привязкой: прежний компьютер отключён
-    /// - `company.onec_connector_link_approved` — Привязка программы в офисе одобрена в кабинете
-    /// - `connector.link_created` — Программа в офисе запросила привязку через браузер
-    /// - `connector.link_denied` — Привязка программы в офисе отклонена
-    /// - `company.onec_link_approved` — Вход в Tungo из 1С подтверждён
-    /// - `company.onec_link_revoked` — Вход в Tungo из 1С отозван
-    /// - `onec_link.wrong_match` — Вход в Tungo из 1С отменён: на сайте нажато не то число сверки
-    /// - `onec_link.limit_refused` — Вход в Tungo из 1С не подтверждён: у аккаунта слишком много действующих входов из 1С
-    /// - `company.profile_rebuild` — Справка о компании пересобрана
-    /// - `workspace.member_joined` — Сотрудник вступил в организацию
-    /// - `workspace.member_role_changed` — Роль сотрудника в организации изменена
-    /// - `workspace.member_removed` — Сотрудник удалён из организации
-    /// - `workspace.member_access_revoked` — Доступы сотрудника к компаниям сняты
-    /// - `workspace.invitation_created` — Отправлено приглашение
-    /// - `workspace.invitation_cancelled` — Приглашение отменено
-    /// - `workspace.policies_updated` — Политики организации изменены
-    /// - `workspace.scim_token_created` — Выпущен токен SCIM
-    /// - `workspace.scim_token_revoked` — Токен SCIM отозван
-    /// - `workspace.scim_user_provisioned` — SCIM: сотрудник заведён
-    /// - `workspace.scim_user_deprovisioned` — SCIM: сотрудник отключён
-    /// - `workspace.scim_user_deleted` — SCIM: сотрудник удалён
-    /// - `workspace.updated` — Название или настройки организации изменены
-    /// - `workspace.sso_provider_updated` — SSO: настройки сервера входа изменены
-    /// - `workspace.sso_provider_deleted` — SSO: сервер входа отключён
-    /// - `workspace.sso_domain_verification_requested` — SSO: запрошено подтверждение домена
-    /// - `workspace.sso_domain_verified` — SSO: домен подтверждён
-    /// - `workspace.ownership_transferred` — Владение организацией передано
-    /// - `workspace.deleted` — Организация удалена
-    /// - `workspace.created` — Создана команда
-    /// - `team.checkout_abandoned` — Оформление Team не завершено: черновик команды убран
-    /// - `enterprise.request_created` — Отправлена заявка на Enterprise
-    /// - `workspace.converted_to_team` — Личная организация стала командой
-    /// - `workspace.deletion_scheduled` — Владелец запланировал удаление организации
-    /// - `workspace.deletion_cancelled` — Удаление организации отменено
-    /// - `workspace.invitation_resent` — Приглашение отправлено ещё раз
-    /// - `team.seats_purchased` — Докуплены места
-    /// - `team.seats_reduced` — Сокращено число мест с продления
-    /// - `admin.workspace.kind_changed` — Администратор платформы сменил вид организации
-    /// - `admin.workspace.contract_seats` — Администратор платформы задал места по договору
-    /// - `admin.plan_grant.created` — Платформа выдала организации тариф бесплатно до даты
-    /// - `admin.plan_grant.extended` — Платформа продлила выданный тариф
-    /// - `admin.plan_grant.revoked` — Платформа отозвала выданный тариф досрочно
-    /// - `admin.plan_grant.ended` — Срок выданного тарифа закончился
-    /// - `admin.platform_discount.created` — Платформа дала скидку на расход платформы разработчиков
-    /// - `admin.platform_discount.revoked` — Платформа отозвала скидку на расход платформы разработчиков
-    /// - `admin.subscription.cancelled` — Администратор платформы отменил продление подписки
-    /// - `admin.subscription.resumed` — Администратор платформы вернул продление подписки
-    /// - `admin.money.exported` — Администратор платформы выгрузил список в CSV
-    /// - `admin.payment_search.pd_viewed` — Поддержка открыла реквизиты плательщиков в поиске платежей
-    /// - `workspace.sso_provider_created` — SSO: подключён сервер входа
-    /// - `workspace.group_created` — Группа создана
-    /// - `workspace.group_updated` — Группа изменена
-    /// - `workspace.group_deleted` — Группа удалена
-    /// - `workspace.group_member_added` — Сотрудник добавлен в группу
-    /// - `workspace.group_member_removed` — Сотрудник убран из группы
-    /// - `workspace.group_roles_changed` — Роли группы изменены
-    /// - `workspace.custom_role_created` — Своя роль создана
-    /// - `workspace.custom_role_updated` — Своя роль изменена
-    /// - `workspace.custom_role_deleted` — Своя роль удалена
-    /// - `workspace.role_ceiling_updated` — Потолок прав своих ролей изменён
-    /// - `workspace.model_policy_updated` — Разрешённые модели изменены
-    /// - `workspace.retention_updated` — Срок хранения чатов изменён
-    /// - `workspace.training_consent` — Согласие на обучение изменено (владелец)
-    /// - `workspace.audit_exported` — Журнал организации выгружен
-    /// - `workspace.compliance_updated` — Выгрузка для проверок включена или выключена
-    /// - `workspace.card_payments_updated` — Оплата счетов Enterprise картой включена или выключена
-    /// - `workspace.compliance_read` — Прочитаны разговоры через выгрузку для проверок
-    /// - `api_key.created` — Выпущен ключ API
-    /// - `api_key.updated` — Ключ API изменён
-    /// - `api_key.rolled` — Секрет ключа API заменён
-    /// - `api_key.revoked` — Ключ API отозван
-    /// - `api_key.transferred` — Ключ API передан другому владельцу
-    /// - `api_key.disabled` — Ключ API выключен
-    /// - `api_key.enabled` — Ключ API включён
-    /// - `webhook.endpoint_created` — Добавлен адрес вебхука
-    /// - `webhook.endpoint_updated` — Адрес вебхука изменён
-    /// - `webhook.endpoint_deleted` — Адрес вебхука удалён
-    /// - `webhook.secret_rotated` — Секрет подписи вебхука заменён
-    /// - `webhook.secret_read` — Секрет подписи вебхука прочитан
-    /// - `webhook.message_resent` — Событие вебхука отправлено повторно
-    /// - `company.autonomy.changed` — Уровни самостоятельности и потолки компании изменены
-    /// - `automation.paused` — Автоматизации компании поставлены на паузу
-    /// - `automation.resumed` — Автоматизации компании сняты с паузы
-    /// - `automation.run.cancel` — Запуск автоматизации отменён
-    /// - `billing.profile.updated` — Реквизиты для счетов изменены
-    /// - `billing.payment_method.disabled` — Карта отключена
-    /// - `billing.refund.succeeded` — Деньги возвращены
-    /// - `billing.manual_charge` — Админ платформы списал деньги с карты вручную
-    /// - `subscription.created` — Подписка оформлена
-    /// - `subscription.changed` — Тариф изменён
-    /// - `subscription.cancel_scheduled` — Подписка отменена с конца периода
-    /// - `subscription.resumed` — Отмена подписки снята
-    /// - `subscription.terminated` — Подписка закрыта сразу (одобрен возврат по заявке)
-    /// - `billing.refund_request.submitted` — Подана заявка на возврат
-    /// - `billing.refund_request.approved` — Заявка на возврат одобрена
-    /// - `billing.refund_request.rejected` — Заявка на возврат отклонена
-    /// - `extra_usage.configured` — Настройки доп. использования изменены
-    /// - `extra_usage.adjusted` — Баланс доп. использования скорректирован
-    /// - `platform.configured` — Настройки платформы изменены
-    /// - `platform.adjusted` — Баланс платформы скорректирован
-    /// - `extra_usage.member_cap_set` — Личный потолок доп. использования изменён
-    /// - `extra_usage.alert_thresholds_set` — Пороги оповещений о потолке организации изменены
-    /// - `company.spend_cap_set` — Месячный потолок компании изменён
-    /// - `team.analytics_exported` — Аналитика команды выгружена в CSV
-    /// - `team.spend_exported` — Расходы по людям выгружены в CSV
-    /// - `ai_budget.member_set` — Лимит ИИ сотрудника задан
-    /// - `ai_budget.member_reset` — Лимит ИИ сотрудника сброшен
-    /// - `spend.cap_threshold_reached` — Расход дошёл до порога потолка
-    /// - `spend.company_cap_reached` — Компания упёрлась в месячный потолок
-    /// - `plan.created` — Тариф заведён (платформа)
-    /// - `plan.updated` — Тариф изменён (платформа)
-    /// - `usage_rate.added` — Цена расхода добавлена (платформа)
-    /// - `user.terms.accepted` — Приняты условия
-    /// - `account.deletion_code_sent` — Запрошен код удаления аккаунта
-    /// - `account.deletion_scheduled` — Аккаунт помечен к удалению
-    /// - `account.deletion_cancelled` — Удаление аккаунта отменено
-    /// - `account.deleted` — Аккаунт удалён и обезличен
-    /// - `langfuse.traces_purged` — Трассы ИИ удалены из Langfuse: по сроку хранения, с аккаунтом или после отзыва согласия
-    /// - `admin.dialog.langfuse_dataset` — Ход разговора отправлен в набор Langfuse (платформа)
-    /// - `admin.dialog.langfuse_annotation` — Ход разговора отправлен в очередь разметки Langfuse (платформа)
-    /// - `account.email_code_sent` — Запрошен код подтверждения почты (аккаунт Telegram)
-    /// - `account.email_bound` — Почта привязана к аккаунту Telegram
-    /// - `account.telegram_merged` — Telegram привязан к аккаунту с подтверждённой почтой, аккаунт Telegram закрыт
-    /// - `account.google_linked` — Вход через Google привязал Google к аккаунту с той же почтой (sessions_closed — почта не была подтверждена: прежние сессии закрыты)
-    /// - `account.telegram_merge_refused` — Склейка аккаунта Telegram с аккаунтом почты отклонена (данные, другой Telegram или почта закрыта)
-    /// - `admin.ads.conversions_released` — Удержанные рекламные конверсии отправлены вручную
-    /// - `admin.ads.conversions_rejected` — Рекламные конверсии отклонены
-    /// - `admin.ads.signups_exported` — Выгрузка рекламных регистраций с IP и User-Agent (CSV)
-    /// - `admin.access.signed_in` — Вход в админку по пропуску Cloudflare Access
-    /// - `admin.access.refused` — Вход в админку по пропуску Cloudflare Access отклонён
-    /// - `admin.two_factor.verified` — Администратор платформы подтвердил вход вторым фактором
-    /// - `admin.two_factor.enable_requested` — Сотрудник платформы начал включать второй фактор (с кодом из почты)
-    /// - `admin.two_factor.enabled` — Сотрудник платформы включил второй фактор
-    /// - `admin.two_factor.disabled` — Сотрудник платформы отключил второй фактор (с кодом из почты)
-    /// - `admin.session.signed_in` — Вход в админку по сессии со вторым фактором
-    /// - `admin.user.banned` — Вход пользователю закрыт платформой
-    /// - `admin.user.unbanned` — Вход пользователю открыт платформой
-    /// - `admin.workspace.blocked` — Организация заблокирована платформой
-    /// - `admin.workspace.unblocked` — Организация разблокирована платформой
-    /// - `admin.workspace.training_consent` — Согласие на обучение изменено (платформа)
-    /// - `admin.user.platform_roles_changed` — Роли платформы изменены
-    /// - `admin.user.free_eligibility_changed` — Бесплатный лимит пользователя выдан или снят вручную (платформа)
-    /// - `admin.user.limit_resets_granted` — Человеку выданы сбросы лимита (платформа)
-    /// - `admin.user.limit_resets_revoked` — Выданные сбросы лимита отозваны (платформа)
-    /// - `usage.limit_reset_applied` — Применён сброс лимита
-    /// - `referral.claimed` — Регистрация по приглашению друга
-    /// - `referral.rewarded` — За приглашённого друга выдан сброс лимита
-    /// - `referral.reward_revoked` — Сброс лимита за оплату приглашённого друга отозван: оплата возвращена
-    /// - `admin.enterprise_request.status_changed` — Статус заявки Enterprise изменён (платформа)
-    /// - `admin.training.exported` — Выгрузка для обучения (платформа)
-    /// - `admin.setting.changed` — Настройка платформы изменена
-    /// - `admin.logs.purged` — Журнал запросов и итогов ходов ИИ убран вручную (платформа)
-    /// - `admin.dialog.pd_viewed` — Поддержка открыла разговор с персональными данными
-    /// - `admin.dialog.viewed_without_consent` — Поддержка открыла разговор без согласия клиента (экстренный доступ)
-    /// - `admin.dialog.rating_comments_viewed` — Поддержка открыла комментарии человека к оценкам разговора
-    /// - `admin.dialog.label_set` — Оценка ответа для обучения поставлена или заменена (платформа)
-    /// - `admin.dialog.label_removed` — Оценка ответа для обучения удалена (платформа)
-    /// - `admin.journal.pd_viewed` — Поддержка открыла журнал ИИ-бухгалтера с персональными данными
-    /// - `admin.company.pd_viewed` — Поддержка открыла карточку компании-ИП с ИИН
-    /// - `admin.company.pd_searched` — Поддержка нашла компанию-ИП поиском по ИИН
-    /// - `admin.payment.pd_viewed` — Поддержка открыла платёж с реквизитами плательщика и обменом с банком
-    /// - `site.post_published` — Статья блога опубликована на сайте (платформа)
-    /// - `site.post_unpublished` — Статья блога снята с сайта (платформа)
-    /// - `site.post_deleted` — Черновик статьи блога удалён (платформа)
-    /// - `site.legal_published` — Опубликована новая редакция документа сайта (платформа)
-    /// - `site.trackers_saved` — Изменены счётчики и коды подтверждения сайта (платформа)
-    /// - `help.section_created` — Центр помощи: раздел заведён (платформа)
-    /// - `help.section_updated` — Центр помощи: раздел изменён (платформа)
-    /// - `help.section_deleted` — Центр помощи: раздел удалён (платформа)
-    /// - `help.article_created` — Центр помощи: статья заведена (платформа)
-    /// - `help.article_updated` — Центр помощи: статья изменена, опубликована или скрыта (платформа)
-    /// - `help.article_deleted` — Центр помощи: статья удалена (платформа)
-    /// - `help.reordered` — Центр помощи: порядок разделов или статей изменён (платформа)
-    /// - `support.ticket_created` — Создано обращение в поддержку
-    /// - `admin.support.replied` — Поддержка ответила на обращение
-    /// - `admin.support.note_added` — Поддержка добавила внутреннюю заметку к обращению
-    /// - `admin.support.ticket_updated` — Поддержка изменила обращение: состояние, категорию, приоритет или исполнителя
-    /// - `admin.support.attachment_viewed` — Поддержка скачала вложение обращения
-    /// - `admin.staff_access.granted` — Доступы: сотруднику открыты служебные службы (Cloudflare Access, учётки внутри) (платформа)
-    /// - `admin.staff_access.revoked` — Доступы: у сотрудника забраны служебные службы, сессии Access отозваны (платформа)
-    /// - `admin.staff_access.retried` — Доступы: повторены несделанные шаги выдачи или отзыва (платформа)
-    /// - `admin.staff_access.mail_resent` — Доступы: письмо сотруднику отправлено ещё раз (платформа)
-    /// - `canary.triggered` — Сработала приманка: украденный ключ или почта «сотрудника» (платформа)
-    /// - `billing.payment.new` — Платёж: создан
-    /// - `billing.payment.pending` — Платёж: отправлен в банк
-    /// - `billing.payment.requires_action` — Платёж: ждёт 3-D Secure
-    /// - `billing.payment.authorized` — Платёж: одобрен банком
-    /// - `billing.payment.succeeded` — Платёж: оплачен
-    /// - `billing.payment.verified` — Платёж: карта проверена
-    /// - `billing.payment.failed` — Платёж: не прошёл
-    /// - `billing.payment.cancelled` — Платёж: отменён
-    /// - `billing.payment.partially_refunded` — Платёж: возвращён частично
-    /// - `billing.payment.refunded` — Платёж: возвращён
-    pub action: AuditEntryAction,
-    /// Что сделано, готовой фразой по-русски. Оставлено для совместимости: фраза всегда русская, поэтому для показа берите код action и параметры data и подставляйте текст на языке человека
-    ///
-    /// Deprecated.
-    pub action_title: String,
-    /// Кто сделал
-    pub actor: AuditEntryActor,
-    /// Когда случилось. ISO 8601 в UTC (…Z); показывать по времени Казахстана — Asia/Almaty (UTC+5), а не по поясу браузера
-    pub at: Option<String>,
-    /// Компания, к которой относится запись (co_…); null — запись об организации в целом
-    pub company_id: Option<String>,
-    /// Параметры действия (JSON, ключи snake_case) — для подстановки в текст и для подробностей: например { role } у смены роли, { from, amount_tiyn, kind } у платежа, { before, after } у изменений. Набор зависит от action
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub data: Option<Value>,
-    /// id записи (aud_…)
-    pub id: String,
-    /// IP, с которого пришёл запрос; null — фоновое действие
-    pub ip: Option<String>,
-    /// Над чем сделано — с названием, чтобы не показывать безликое «Организация»: в отличие от target, у действий с вебхуком это сам адрес вебхука, у платежа есть сумма и назначение. null — без отдельного объекта. По ключу API названия, суммы и назначения нет (null): они только по сессии
-    pub object: Option<AuditEntryObject>,
-    /// Номер запроса (req_…) — по нему поддержка найдёт запрос; null — фоновое действие
-    pub request_id: Option<String>,
-    /// Над чем сделано; null — без отдельного объекта
-    pub target: Option<AuditEntryTarget>,
-}
-
-string_enum! {
-    /// Код действия вида «объект.действие». Текст для человека собирайте сами на его языке: по этому коду и параметрам из data (ниже — что значит каждый код). Значения:
-    /// - `company.created` — Компания заведена
-    /// - `company.updated` — Карточка компании изменена
-    /// - `company.archived` — Компания убрана в архив
-    /// - `company.unarchived` — Компания возвращена из архива
-    /// - `company.member_added` — Сотруднику дан доступ к компании
-    /// - `company.member_role_changed` — Роль сотрудника в компании изменена
-    /// - `company.member_removed` — Доступ сотрудника к компании снят
-    /// - `company.onboarding_waived` — Подключение компании без оплаты
-    /// - `company.onboarding_unwaived` — Подключение без оплаты отменено
-    /// - `company.onec_connected` — Подключена 1С
-    /// - `company.onec_updated` — Подключение 1С изменено
-    /// - `company.onec_copy_uploaded` — Загружена копия базы 1С
-    /// - `company.onec_copy_held` — Копия базы 1С собрана, но не подключена: пока она собиралась, подключили другое
-    /// - `company.onec_connector_code_created` — Выдан код привязки программы в офисе
-    /// - `company.onec_connector_paired` — Программа в офисе привязана
-    /// - `company.onec_connector_rotated` — Ключ программы в офисе заменён
-    /// - `company.onec_connector_rotate_refused` — Отказ в повторе смены ключа программы в офисе: прежний ключ без метки той смены
-    /// - `company.onec_connector_revoked` — Программа в офисе отвязана
-    /// - `company.onec_connector_unpaired` — Программа в офисе отключена на самом компьютере
-    /// - `company.onec_connector_replaced` — Программа в офисе заменена новой привязкой: прежний компьютер отключён
-    /// - `company.onec_connector_link_approved` — Привязка программы в офисе одобрена в кабинете
-    /// - `connector.link_created` — Программа в офисе запросила привязку через браузер
-    /// - `connector.link_denied` — Привязка программы в офисе отклонена
-    /// - `company.onec_link_approved` — Вход в Tungo из 1С подтверждён
-    /// - `company.onec_link_revoked` — Вход в Tungo из 1С отозван
-    /// - `onec_link.wrong_match` — Вход в Tungo из 1С отменён: на сайте нажато не то число сверки
-    /// - `onec_link.limit_refused` — Вход в Tungo из 1С не подтверждён: у аккаунта слишком много действующих входов из 1С
-    /// - `company.profile_rebuild` — Справка о компании пересобрана
-    /// - `workspace.member_joined` — Сотрудник вступил в организацию
-    /// - `workspace.member_role_changed` — Роль сотрудника в организации изменена
-    /// - `workspace.member_removed` — Сотрудник удалён из организации
-    /// - `workspace.member_access_revoked` — Доступы сотрудника к компаниям сняты
-    /// - `workspace.invitation_created` — Отправлено приглашение
-    /// - `workspace.invitation_cancelled` — Приглашение отменено
-    /// - `workspace.policies_updated` — Политики организации изменены
-    /// - `workspace.scim_token_created` — Выпущен токен SCIM
-    /// - `workspace.scim_token_revoked` — Токен SCIM отозван
-    /// - `workspace.scim_user_provisioned` — SCIM: сотрудник заведён
-    /// - `workspace.scim_user_deprovisioned` — SCIM: сотрудник отключён
-    /// - `workspace.scim_user_deleted` — SCIM: сотрудник удалён
-    /// - `workspace.updated` — Название или настройки организации изменены
-    /// - `workspace.sso_provider_updated` — SSO: настройки сервера входа изменены
-    /// - `workspace.sso_provider_deleted` — SSO: сервер входа отключён
-    /// - `workspace.sso_domain_verification_requested` — SSO: запрошено подтверждение домена
-    /// - `workspace.sso_domain_verified` — SSO: домен подтверждён
-    /// - `workspace.ownership_transferred` — Владение организацией передано
-    /// - `workspace.deleted` — Организация удалена
-    /// - `workspace.created` — Создана команда
-    /// - `team.checkout_abandoned` — Оформление Team не завершено: черновик команды убран
-    /// - `enterprise.request_created` — Отправлена заявка на Enterprise
-    /// - `workspace.converted_to_team` — Личная организация стала командой
-    /// - `workspace.deletion_scheduled` — Владелец запланировал удаление организации
-    /// - `workspace.deletion_cancelled` — Удаление организации отменено
-    /// - `workspace.invitation_resent` — Приглашение отправлено ещё раз
-    /// - `team.seats_purchased` — Докуплены места
-    /// - `team.seats_reduced` — Сокращено число мест с продления
-    /// - `admin.workspace.kind_changed` — Администратор платформы сменил вид организации
-    /// - `admin.workspace.contract_seats` — Администратор платформы задал места по договору
-    /// - `admin.plan_grant.created` — Платформа выдала организации тариф бесплатно до даты
-    /// - `admin.plan_grant.extended` — Платформа продлила выданный тариф
-    /// - `admin.plan_grant.revoked` — Платформа отозвала выданный тариф досрочно
-    /// - `admin.plan_grant.ended` — Срок выданного тарифа закончился
-    /// - `admin.platform_discount.created` — Платформа дала скидку на расход платформы разработчиков
-    /// - `admin.platform_discount.revoked` — Платформа отозвала скидку на расход платформы разработчиков
-    /// - `admin.subscription.cancelled` — Администратор платформы отменил продление подписки
-    /// - `admin.subscription.resumed` — Администратор платформы вернул продление подписки
-    /// - `admin.money.exported` — Администратор платформы выгрузил список в CSV
-    /// - `admin.payment_search.pd_viewed` — Поддержка открыла реквизиты плательщиков в поиске платежей
-    /// - `workspace.sso_provider_created` — SSO: подключён сервер входа
-    /// - `workspace.group_created` — Группа создана
-    /// - `workspace.group_updated` — Группа изменена
-    /// - `workspace.group_deleted` — Группа удалена
-    /// - `workspace.group_member_added` — Сотрудник добавлен в группу
-    /// - `workspace.group_member_removed` — Сотрудник убран из группы
-    /// - `workspace.group_roles_changed` — Роли группы изменены
-    /// - `workspace.custom_role_created` — Своя роль создана
-    /// - `workspace.custom_role_updated` — Своя роль изменена
-    /// - `workspace.custom_role_deleted` — Своя роль удалена
-    /// - `workspace.role_ceiling_updated` — Потолок прав своих ролей изменён
-    /// - `workspace.model_policy_updated` — Разрешённые модели изменены
-    /// - `workspace.retention_updated` — Срок хранения чатов изменён
-    /// - `workspace.training_consent` — Согласие на обучение изменено (владелец)
-    /// - `workspace.audit_exported` — Журнал организации выгружен
-    /// - `workspace.compliance_updated` — Выгрузка для проверок включена или выключена
-    /// - `workspace.card_payments_updated` — Оплата счетов Enterprise картой включена или выключена
-    /// - `workspace.compliance_read` — Прочитаны разговоры через выгрузку для проверок
-    /// - `api_key.created` — Выпущен ключ API
-    /// - `api_key.updated` — Ключ API изменён
-    /// - `api_key.rolled` — Секрет ключа API заменён
-    /// - `api_key.revoked` — Ключ API отозван
-    /// - `api_key.transferred` — Ключ API передан другому владельцу
-    /// - `api_key.disabled` — Ключ API выключен
-    /// - `api_key.enabled` — Ключ API включён
-    /// - `webhook.endpoint_created` — Добавлен адрес вебхука
-    /// - `webhook.endpoint_updated` — Адрес вебхука изменён
-    /// - `webhook.endpoint_deleted` — Адрес вебхука удалён
-    /// - `webhook.secret_rotated` — Секрет подписи вебхука заменён
-    /// - `webhook.secret_read` — Секрет подписи вебхука прочитан
-    /// - `webhook.message_resent` — Событие вебхука отправлено повторно
-    /// - `company.autonomy.changed` — Уровни самостоятельности и потолки компании изменены
-    /// - `automation.paused` — Автоматизации компании поставлены на паузу
-    /// - `automation.resumed` — Автоматизации компании сняты с паузы
-    /// - `automation.run.cancel` — Запуск автоматизации отменён
-    /// - `billing.profile.updated` — Реквизиты для счетов изменены
-    /// - `billing.payment_method.disabled` — Карта отключена
-    /// - `billing.refund.succeeded` — Деньги возвращены
-    /// - `billing.manual_charge` — Админ платформы списал деньги с карты вручную
-    /// - `subscription.created` — Подписка оформлена
-    /// - `subscription.changed` — Тариф изменён
-    /// - `subscription.cancel_scheduled` — Подписка отменена с конца периода
-    /// - `subscription.resumed` — Отмена подписки снята
-    /// - `subscription.terminated` — Подписка закрыта сразу (одобрен возврат по заявке)
-    /// - `billing.refund_request.submitted` — Подана заявка на возврат
-    /// - `billing.refund_request.approved` — Заявка на возврат одобрена
-    /// - `billing.refund_request.rejected` — Заявка на возврат отклонена
-    /// - `extra_usage.configured` — Настройки доп. использования изменены
-    /// - `extra_usage.adjusted` — Баланс доп. использования скорректирован
-    /// - `platform.configured` — Настройки платформы изменены
-    /// - `platform.adjusted` — Баланс платформы скорректирован
-    /// - `extra_usage.member_cap_set` — Личный потолок доп. использования изменён
-    /// - `extra_usage.alert_thresholds_set` — Пороги оповещений о потолке организации изменены
-    /// - `company.spend_cap_set` — Месячный потолок компании изменён
-    /// - `team.analytics_exported` — Аналитика команды выгружена в CSV
-    /// - `team.spend_exported` — Расходы по людям выгружены в CSV
-    /// - `ai_budget.member_set` — Лимит ИИ сотрудника задан
-    /// - `ai_budget.member_reset` — Лимит ИИ сотрудника сброшен
-    /// - `spend.cap_threshold_reached` — Расход дошёл до порога потолка
-    /// - `spend.company_cap_reached` — Компания упёрлась в месячный потолок
-    /// - `plan.created` — Тариф заведён (платформа)
-    /// - `plan.updated` — Тариф изменён (платформа)
-    /// - `usage_rate.added` — Цена расхода добавлена (платформа)
-    /// - `user.terms.accepted` — Приняты условия
-    /// - `account.deletion_code_sent` — Запрошен код удаления аккаунта
-    /// - `account.deletion_scheduled` — Аккаунт помечен к удалению
-    /// - `account.deletion_cancelled` — Удаление аккаунта отменено
-    /// - `account.deleted` — Аккаунт удалён и обезличен
-    /// - `langfuse.traces_purged` — Трассы ИИ удалены из Langfuse: по сроку хранения, с аккаунтом или после отзыва согласия
-    /// - `admin.dialog.langfuse_dataset` — Ход разговора отправлен в набор Langfuse (платформа)
-    /// - `admin.dialog.langfuse_annotation` — Ход разговора отправлен в очередь разметки Langfuse (платформа)
-    /// - `account.email_code_sent` — Запрошен код подтверждения почты (аккаунт Telegram)
-    /// - `account.email_bound` — Почта привязана к аккаунту Telegram
-    /// - `account.telegram_merged` — Telegram привязан к аккаунту с подтверждённой почтой, аккаунт Telegram закрыт
-    /// - `account.google_linked` — Вход через Google привязал Google к аккаунту с той же почтой (sessions_closed — почта не была подтверждена: прежние сессии закрыты)
-    /// - `account.telegram_merge_refused` — Склейка аккаунта Telegram с аккаунтом почты отклонена (данные, другой Telegram или почта закрыта)
-    /// - `admin.ads.conversions_released` — Удержанные рекламные конверсии отправлены вручную
-    /// - `admin.ads.conversions_rejected` — Рекламные конверсии отклонены
-    /// - `admin.ads.signups_exported` — Выгрузка рекламных регистраций с IP и User-Agent (CSV)
-    /// - `admin.access.signed_in` — Вход в админку по пропуску Cloudflare Access
-    /// - `admin.access.refused` — Вход в админку по пропуску Cloudflare Access отклонён
-    /// - `admin.two_factor.verified` — Администратор платформы подтвердил вход вторым фактором
-    /// - `admin.two_factor.enable_requested` — Сотрудник платформы начал включать второй фактор (с кодом из почты)
-    /// - `admin.two_factor.enabled` — Сотрудник платформы включил второй фактор
-    /// - `admin.two_factor.disabled` — Сотрудник платформы отключил второй фактор (с кодом из почты)
-    /// - `admin.session.signed_in` — Вход в админку по сессии со вторым фактором
-    /// - `admin.user.banned` — Вход пользователю закрыт платформой
-    /// - `admin.user.unbanned` — Вход пользователю открыт платформой
-    /// - `admin.workspace.blocked` — Организация заблокирована платформой
-    /// - `admin.workspace.unblocked` — Организация разблокирована платформой
-    /// - `admin.workspace.training_consent` — Согласие на обучение изменено (платформа)
-    /// - `admin.user.platform_roles_changed` — Роли платформы изменены
-    /// - `admin.user.free_eligibility_changed` — Бесплатный лимит пользователя выдан или снят вручную (платформа)
-    /// - `admin.user.limit_resets_granted` — Человеку выданы сбросы лимита (платформа)
-    /// - `admin.user.limit_resets_revoked` — Выданные сбросы лимита отозваны (платформа)
-    /// - `usage.limit_reset_applied` — Применён сброс лимита
-    /// - `referral.claimed` — Регистрация по приглашению друга
-    /// - `referral.rewarded` — За приглашённого друга выдан сброс лимита
-    /// - `referral.reward_revoked` — Сброс лимита за оплату приглашённого друга отозван: оплата возвращена
-    /// - `admin.enterprise_request.status_changed` — Статус заявки Enterprise изменён (платформа)
-    /// - `admin.training.exported` — Выгрузка для обучения (платформа)
-    /// - `admin.setting.changed` — Настройка платформы изменена
-    /// - `admin.logs.purged` — Журнал запросов и итогов ходов ИИ убран вручную (платформа)
-    /// - `admin.dialog.pd_viewed` — Поддержка открыла разговор с персональными данными
-    /// - `admin.dialog.viewed_without_consent` — Поддержка открыла разговор без согласия клиента (экстренный доступ)
-    /// - `admin.dialog.rating_comments_viewed` — Поддержка открыла комментарии человека к оценкам разговора
-    /// - `admin.dialog.label_set` — Оценка ответа для обучения поставлена или заменена (платформа)
-    /// - `admin.dialog.label_removed` — Оценка ответа для обучения удалена (платформа)
-    /// - `admin.journal.pd_viewed` — Поддержка открыла журнал ИИ-бухгалтера с персональными данными
-    /// - `admin.company.pd_viewed` — Поддержка открыла карточку компании-ИП с ИИН
-    /// - `admin.company.pd_searched` — Поддержка нашла компанию-ИП поиском по ИИН
-    /// - `admin.payment.pd_viewed` — Поддержка открыла платёж с реквизитами плательщика и обменом с банком
-    /// - `site.post_published` — Статья блога опубликована на сайте (платформа)
-    /// - `site.post_unpublished` — Статья блога снята с сайта (платформа)
-    /// - `site.post_deleted` — Черновик статьи блога удалён (платформа)
-    /// - `site.legal_published` — Опубликована новая редакция документа сайта (платформа)
-    /// - `site.trackers_saved` — Изменены счётчики и коды подтверждения сайта (платформа)
-    /// - `help.section_created` — Центр помощи: раздел заведён (платформа)
-    /// - `help.section_updated` — Центр помощи: раздел изменён (платформа)
-    /// - `help.section_deleted` — Центр помощи: раздел удалён (платформа)
-    /// - `help.article_created` — Центр помощи: статья заведена (платформа)
-    /// - `help.article_updated` — Центр помощи: статья изменена, опубликована или скрыта (платформа)
-    /// - `help.article_deleted` — Центр помощи: статья удалена (платформа)
-    /// - `help.reordered` — Центр помощи: порядок разделов или статей изменён (платформа)
-    /// - `support.ticket_created` — Создано обращение в поддержку
-    /// - `admin.support.replied` — Поддержка ответила на обращение
-    /// - `admin.support.note_added` — Поддержка добавила внутреннюю заметку к обращению
-    /// - `admin.support.ticket_updated` — Поддержка изменила обращение: состояние, категорию, приоритет или исполнителя
-    /// - `admin.support.attachment_viewed` — Поддержка скачала вложение обращения
-    /// - `admin.staff_access.granted` — Доступы: сотруднику открыты служебные службы (Cloudflare Access, учётки внутри) (платформа)
-    /// - `admin.staff_access.revoked` — Доступы: у сотрудника забраны служебные службы, сессии Access отозваны (платформа)
-    /// - `admin.staff_access.retried` — Доступы: повторены несделанные шаги выдачи или отзыва (платформа)
-    /// - `admin.staff_access.mail_resent` — Доступы: письмо сотруднику отправлено ещё раз (платформа)
-    /// - `canary.triggered` — Сработала приманка: украденный ключ или почта «сотрудника» (платформа)
-    /// - `billing.payment.new` — Платёж: создан
-    /// - `billing.payment.pending` — Платёж: отправлен в банк
-    /// - `billing.payment.requires_action` — Платёж: ждёт 3-D Secure
-    /// - `billing.payment.authorized` — Платёж: одобрен банком
-    /// - `billing.payment.succeeded` — Платёж: оплачен
-    /// - `billing.payment.verified` — Платёж: карта проверена
-    /// - `billing.payment.failed` — Платёж: не прошёл
-    /// - `billing.payment.cancelled` — Платёж: отменён
-    /// - `billing.payment.partially_refunded` — Платёж: возвращён частично
-    /// - `billing.payment.refunded` — Платёж: возвращён
-    AuditEntryAction {
-        CompanyCreated = "company.created",
-        CompanyUpdated = "company.updated",
-        CompanyArchived = "company.archived",
-        CompanyUnarchived = "company.unarchived",
-        CompanyMemberAdded = "company.member_added",
-        CompanyMemberRoleChanged = "company.member_role_changed",
-        CompanyMemberRemoved = "company.member_removed",
-        CompanyOnboardingWaived = "company.onboarding_waived",
-        CompanyOnboardingUnwaived = "company.onboarding_unwaived",
-        CompanyOnecConnected = "company.onec_connected",
-        CompanyOnecUpdated = "company.onec_updated",
-        CompanyOnecCopyUploaded = "company.onec_copy_uploaded",
-        CompanyOnecCopyHeld = "company.onec_copy_held",
-        CompanyOnecConnectorCodeCreated = "company.onec_connector_code_created",
-        CompanyOnecConnectorPaired = "company.onec_connector_paired",
-        CompanyOnecConnectorRotated = "company.onec_connector_rotated",
-        CompanyOnecConnectorRotateRefused = "company.onec_connector_rotate_refused",
-        CompanyOnecConnectorRevoked = "company.onec_connector_revoked",
-        CompanyOnecConnectorUnpaired = "company.onec_connector_unpaired",
-        CompanyOnecConnectorReplaced = "company.onec_connector_replaced",
-        CompanyOnecConnectorLinkApproved = "company.onec_connector_link_approved",
-        ConnectorLinkCreated = "connector.link_created",
-        ConnectorLinkDenied = "connector.link_denied",
-        CompanyOnecLinkApproved = "company.onec_link_approved",
-        CompanyOnecLinkRevoked = "company.onec_link_revoked",
-        OnecLinkWrongMatch = "onec_link.wrong_match",
-        OnecLinkLimitRefused = "onec_link.limit_refused",
-        CompanyProfileRebuild = "company.profile_rebuild",
-        WorkspaceMemberJoined = "workspace.member_joined",
-        WorkspaceMemberRoleChanged = "workspace.member_role_changed",
-        WorkspaceMemberRemoved = "workspace.member_removed",
-        WorkspaceMemberAccessRevoked = "workspace.member_access_revoked",
-        WorkspaceInvitationCreated = "workspace.invitation_created",
-        WorkspaceInvitationCancelled = "workspace.invitation_cancelled",
-        WorkspacePoliciesUpdated = "workspace.policies_updated",
-        WorkspaceScimTokenCreated = "workspace.scim_token_created",
-        WorkspaceScimTokenRevoked = "workspace.scim_token_revoked",
-        WorkspaceScimUserProvisioned = "workspace.scim_user_provisioned",
-        WorkspaceScimUserDeprovisioned = "workspace.scim_user_deprovisioned",
-        WorkspaceScimUserDeleted = "workspace.scim_user_deleted",
-        WorkspaceUpdated = "workspace.updated",
-        WorkspaceSsoProviderUpdated = "workspace.sso_provider_updated",
-        WorkspaceSsoProviderDeleted = "workspace.sso_provider_deleted",
-        WorkspaceSsoDomainVerificationRequested = "workspace.sso_domain_verification_requested",
-        WorkspaceSsoDomainVerified = "workspace.sso_domain_verified",
-        WorkspaceOwnershipTransferred = "workspace.ownership_transferred",
-        WorkspaceDeleted = "workspace.deleted",
-        WorkspaceCreated = "workspace.created",
-        TeamCheckoutAbandoned = "team.checkout_abandoned",
-        EnterpriseRequestCreated = "enterprise.request_created",
-        WorkspaceConvertedToTeam = "workspace.converted_to_team",
-        WorkspaceDeletionScheduled = "workspace.deletion_scheduled",
-        WorkspaceDeletionCancelled = "workspace.deletion_cancelled",
-        WorkspaceInvitationResent = "workspace.invitation_resent",
-        TeamSeatsPurchased = "team.seats_purchased",
-        TeamSeatsReduced = "team.seats_reduced",
-        AdminWorkspaceKindChanged = "admin.workspace.kind_changed",
-        AdminWorkspaceContractSeats = "admin.workspace.contract_seats",
-        AdminPlanGrantCreated = "admin.plan_grant.created",
-        AdminPlanGrantExtended = "admin.plan_grant.extended",
-        AdminPlanGrantRevoked = "admin.plan_grant.revoked",
-        AdminPlanGrantEnded = "admin.plan_grant.ended",
-        AdminPlatformDiscountCreated = "admin.platform_discount.created",
-        AdminPlatformDiscountRevoked = "admin.platform_discount.revoked",
-        AdminSubscriptionCancelled = "admin.subscription.cancelled",
-        AdminSubscriptionResumed = "admin.subscription.resumed",
-        AdminMoneyExported = "admin.money.exported",
-        AdminPaymentSearchPdViewed = "admin.payment_search.pd_viewed",
-        WorkspaceSsoProviderCreated = "workspace.sso_provider_created",
-        WorkspaceGroupCreated = "workspace.group_created",
-        WorkspaceGroupUpdated = "workspace.group_updated",
-        WorkspaceGroupDeleted = "workspace.group_deleted",
-        WorkspaceGroupMemberAdded = "workspace.group_member_added",
-        WorkspaceGroupMemberRemoved = "workspace.group_member_removed",
-        WorkspaceGroupRolesChanged = "workspace.group_roles_changed",
-        WorkspaceCustomRoleCreated = "workspace.custom_role_created",
-        WorkspaceCustomRoleUpdated = "workspace.custom_role_updated",
-        WorkspaceCustomRoleDeleted = "workspace.custom_role_deleted",
-        WorkspaceRoleCeilingUpdated = "workspace.role_ceiling_updated",
-        WorkspaceModelPolicyUpdated = "workspace.model_policy_updated",
-        WorkspaceRetentionUpdated = "workspace.retention_updated",
-        WorkspaceTrainingConsent = "workspace.training_consent",
-        WorkspaceAuditExported = "workspace.audit_exported",
-        WorkspaceComplianceUpdated = "workspace.compliance_updated",
-        WorkspaceCardPaymentsUpdated = "workspace.card_payments_updated",
-        WorkspaceComplianceRead = "workspace.compliance_read",
-        ApiKeyCreated = "api_key.created",
-        ApiKeyUpdated = "api_key.updated",
-        ApiKeyRolled = "api_key.rolled",
-        ApiKeyRevoked = "api_key.revoked",
-        ApiKeyTransferred = "api_key.transferred",
-        ApiKeyDisabled = "api_key.disabled",
-        ApiKeyEnabled = "api_key.enabled",
-        WebhookEndpointCreated = "webhook.endpoint_created",
-        WebhookEndpointUpdated = "webhook.endpoint_updated",
-        WebhookEndpointDeleted = "webhook.endpoint_deleted",
-        WebhookSecretRotated = "webhook.secret_rotated",
-        WebhookSecretRead = "webhook.secret_read",
-        WebhookMessageResent = "webhook.message_resent",
-        CompanyAutonomyChanged = "company.autonomy.changed",
-        AutomationPaused = "automation.paused",
-        AutomationResumed = "automation.resumed",
-        AutomationRunCancel = "automation.run.cancel",
-        BillingProfileUpdated = "billing.profile.updated",
-        BillingPaymentMethodDisabled = "billing.payment_method.disabled",
-        BillingRefundSucceeded = "billing.refund.succeeded",
-        BillingManualCharge = "billing.manual_charge",
-        SubscriptionCreated = "subscription.created",
-        SubscriptionChanged = "subscription.changed",
-        SubscriptionCancelScheduled = "subscription.cancel_scheduled",
-        SubscriptionResumed = "subscription.resumed",
-        SubscriptionTerminated = "subscription.terminated",
-        BillingRefundRequestSubmitted = "billing.refund_request.submitted",
-        BillingRefundRequestApproved = "billing.refund_request.approved",
-        BillingRefundRequestRejected = "billing.refund_request.rejected",
-        ExtraUsageConfigured = "extra_usage.configured",
-        ExtraUsageAdjusted = "extra_usage.adjusted",
-        PlatformConfigured = "platform.configured",
-        PlatformAdjusted = "platform.adjusted",
-        ExtraUsageMemberCapSet = "extra_usage.member_cap_set",
-        ExtraUsageAlertThresholdsSet = "extra_usage.alert_thresholds_set",
-        CompanySpendCapSet = "company.spend_cap_set",
-        TeamAnalyticsExported = "team.analytics_exported",
-        TeamSpendExported = "team.spend_exported",
-        AiBudgetMemberSet = "ai_budget.member_set",
-        AiBudgetMemberReset = "ai_budget.member_reset",
-        SpendCapThresholdReached = "spend.cap_threshold_reached",
-        SpendCompanyCapReached = "spend.company_cap_reached",
-        PlanCreated = "plan.created",
-        PlanUpdated = "plan.updated",
-        UsageRateAdded = "usage_rate.added",
-        UserTermsAccepted = "user.terms.accepted",
-        AccountDeletionCodeSent = "account.deletion_code_sent",
-        AccountDeletionScheduled = "account.deletion_scheduled",
-        AccountDeletionCancelled = "account.deletion_cancelled",
-        AccountDeleted = "account.deleted",
-        LangfuseTracesPurged = "langfuse.traces_purged",
-        AdminDialogLangfuseDataset = "admin.dialog.langfuse_dataset",
-        AdminDialogLangfuseAnnotation = "admin.dialog.langfuse_annotation",
-        AccountEmailCodeSent = "account.email_code_sent",
-        AccountEmailBound = "account.email_bound",
-        AccountTelegramMerged = "account.telegram_merged",
-        AccountGoogleLinked = "account.google_linked",
-        AccountTelegramMergeRefused = "account.telegram_merge_refused",
-        AdminAdsConversionsReleased = "admin.ads.conversions_released",
-        AdminAdsConversionsRejected = "admin.ads.conversions_rejected",
-        AdminAdsSignupsExported = "admin.ads.signups_exported",
-        AdminAccessSignedIn = "admin.access.signed_in",
-        AdminAccessRefused = "admin.access.refused",
-        AdminTwoFactorVerified = "admin.two_factor.verified",
-        AdminTwoFactorEnableRequested = "admin.two_factor.enable_requested",
-        AdminTwoFactorEnabled = "admin.two_factor.enabled",
-        AdminTwoFactorDisabled = "admin.two_factor.disabled",
-        AdminSessionSignedIn = "admin.session.signed_in",
-        AdminUserBanned = "admin.user.banned",
-        AdminUserUnbanned = "admin.user.unbanned",
-        AdminWorkspaceBlocked = "admin.workspace.blocked",
-        AdminWorkspaceUnblocked = "admin.workspace.unblocked",
-        AdminWorkspaceTrainingConsent = "admin.workspace.training_consent",
-        AdminUserPlatformRolesChanged = "admin.user.platform_roles_changed",
-        AdminUserFreeEligibilityChanged = "admin.user.free_eligibility_changed",
-        AdminUserLimitResetsGranted = "admin.user.limit_resets_granted",
-        AdminUserLimitResetsRevoked = "admin.user.limit_resets_revoked",
-        UsageLimitResetApplied = "usage.limit_reset_applied",
-        ReferralClaimed = "referral.claimed",
-        ReferralRewarded = "referral.rewarded",
-        ReferralRewardRevoked = "referral.reward_revoked",
-        AdminEnterpriseRequestStatusChanged = "admin.enterprise_request.status_changed",
-        AdminTrainingExported = "admin.training.exported",
-        AdminSettingChanged = "admin.setting.changed",
-        AdminLogsPurged = "admin.logs.purged",
-        AdminDialogPdViewed = "admin.dialog.pd_viewed",
-        AdminDialogViewedWithoutConsent = "admin.dialog.viewed_without_consent",
-        AdminDialogRatingCommentsViewed = "admin.dialog.rating_comments_viewed",
-        AdminDialogLabelSet = "admin.dialog.label_set",
-        AdminDialogLabelRemoved = "admin.dialog.label_removed",
-        AdminJournalPdViewed = "admin.journal.pd_viewed",
-        AdminCompanyPdViewed = "admin.company.pd_viewed",
-        AdminCompanyPdSearched = "admin.company.pd_searched",
-        AdminPaymentPdViewed = "admin.payment.pd_viewed",
-        SitePostPublished = "site.post_published",
-        SitePostUnpublished = "site.post_unpublished",
-        SitePostDeleted = "site.post_deleted",
-        SiteLegalPublished = "site.legal_published",
-        SiteTrackersSaved = "site.trackers_saved",
-        HelpSectionCreated = "help.section_created",
-        HelpSectionUpdated = "help.section_updated",
-        HelpSectionDeleted = "help.section_deleted",
-        HelpArticleCreated = "help.article_created",
-        HelpArticleUpdated = "help.article_updated",
-        HelpArticleDeleted = "help.article_deleted",
-        HelpReordered = "help.reordered",
-        SupportTicketCreated = "support.ticket_created",
-        AdminSupportReplied = "admin.support.replied",
-        AdminSupportNoteAdded = "admin.support.note_added",
-        AdminSupportTicketUpdated = "admin.support.ticket_updated",
-        AdminSupportAttachmentViewed = "admin.support.attachment_viewed",
-        AdminStaffAccessGranted = "admin.staff_access.granted",
-        AdminStaffAccessRevoked = "admin.staff_access.revoked",
-        AdminStaffAccessRetried = "admin.staff_access.retried",
-        AdminStaffAccessMailResent = "admin.staff_access.mail_resent",
-        CanaryTriggered = "canary.triggered",
-        BillingPaymentNew = "billing.payment.new",
-        BillingPaymentPending = "billing.payment.pending",
-        BillingPaymentRequiresAction = "billing.payment.requires_action",
-        BillingPaymentAuthorized = "billing.payment.authorized",
-        BillingPaymentSucceeded = "billing.payment.succeeded",
-        BillingPaymentVerified = "billing.payment.verified",
-        BillingPaymentFailed = "billing.payment.failed",
-        BillingPaymentCancelled = "billing.payment.cancelled",
-        BillingPaymentPartiallyRefunded = "billing.payment.partially_refunded",
-        BillingPaymentRefunded = "billing.payment.refunded",
-    }
-}
-
-/// Кто сделал
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct AuditEntryActor {
-    /// usr_… у человека, key_… у ключа; null у system
-    pub id: Option<String>,
-    /// Имя для показа: имя человека, название ключа API, «Tungo» у system; null — не найдено (ключ удалён, имя не задано) — показать id
-    pub name: Option<String>,
-    /// Кто сделал: user — человек, api_key — интеграция по ключу API, system — сама платформа
-    #[serde(rename = "type")]
-    pub type_: AuditEntryActorType,
-}
-
-string_enum! {
-    /// Кто сделал: user — человек, api_key — интеграция по ключу API, system — сама платформа
-    AuditEntryActorType {
-        User = "user",
-        ApiKey = "api_key",
-        System = "system",
-    }
-}
-
-/// Над чем сделано — с названием, чтобы не показывать безликое «Организация»: в отличие от target, у действий с вебхуком это сам адрес вебхука, у платежа есть сумма и назначение. null — без отдельного объекта. По ключу API названия, суммы и назначения нет (null): они только по сессии
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct AuditEntryObject {
-    /// Только у платежа: сумма в тиынах; у остальных — null
-    pub amount_tiyn: Option<i64>,
-    /// id объекта: публичный с меткой (pay_…, key_…, co_…), если у вида она есть; у вебхука — id адреса (ep_…)
-    pub id: Option<String>,
-    /// Название для показа: у вебхука — описание, а без него адрес; у ключа, компании, группы и своей роли — название; у человека — имя. null — названия нет (платёж показывайте суммой и назначением, организацию — своим словом) или объект удалён
-    pub name: Option<String>,
-    /// Только у платежа: назначение — subscription (подписка), seats (места), extra_usage (доп. использование), platform_topup (пополнение платформы), onboarding (подключение компании), card_verification (проверка карты), one_off и manual (разовый и ручной); у остальных — null
-    pub purpose: Option<AuditEntryObjectPurpose>,
-    /// Вид объекта: webhook — адрес вебхука, payment — платёж, api_key, company, user, group, custom_role, invitation, workspace и другие виды из target.type
-    #[serde(rename = "type")]
-    pub type_: String,
-}
-
-string_enum! {
-    /// Только у платежа: назначение — subscription (подписка), seats (места), extra_usage (доп. использование), platform_topup (пополнение платформы), onboarding (подключение компании), card_verification (проверка карты), one_off и manual (разовый и ручной); у остальных — null
-    AuditEntryObjectPurpose {
-        Subscription = "subscription",
-        OneOff = "one_off",
-        Onboarding = "onboarding",
-        ExtraUsage = "extra_usage",
-        PlatformTopup = "platform_topup",
-        Seats = "seats",
-        Manual = "manual",
-        CardVerification = "card_verification",
-    }
-}
-
-/// Над чем сделано; null — без отдельного объекта
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct AuditEntryTarget {
-    /// id объекта — публичный с меткой (usr_…, co_…), если у вида она есть; иначе как есть
-    pub id: Option<String>,
-    /// Вид объекта: user, company, api_key, invitation, payment…
-    #[serde(rename = "type")]
-    pub type_: String,
 }
 
 /// Правило автоодобрения: документы, подготовленные в сценарии (по одному или пачкой — выписка, входящие ЭСФ), записываются в 1С сами, без кнопки «Записать». Записывается только документ: вида из kinds, без блокеров и похожих документов, с известной суммой не больше max_amount_per_document_tiyn, если с ним сумма автоодобрений за день не превысит max_amount_per_day_tiyn и потолок компании, и если владелец организации поднял доверие ИИ для этого вида (PUT …/autonomy; иначе предложение ждёт). Проводится документ, только если уровень доверия L3, иначе пишется черновиком. По событию хука без подписи или без id_path само не пишется ничего. Суммы — в тиынах.
@@ -3963,33 +3154,6 @@ pub struct ChatDialogList {
     pub next_cursor: Option<String>,
 }
 
-/// Новое название разговора
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ChatDialogPatch {
-    /// Новое название, до 64 символов; пустая строка — вернуть автоматическое название (от ИИ, а пока его нет — первый вопрос)
-    pub title: String,
-}
-
-impl ChatDialogPatch {
-    /// Creates the model from its required fields; every optional field is unset.
-    pub fn new(title: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-        }
-    }
-}
-
-/// Оценка разговора после изменения
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatDialogRated {
-    /// id разговора (обычно UUID): по нему продолжают разговор (dialog_id), открывают его GET …/chat/{id} и стирают
-    pub id: String,
-    pub rating: ChatDialogRating,
-    /// Всегда false: предлагать больше не нужно
-    pub rating_prompt: bool,
-}
-
 /// Оценка разговора человеком
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -4000,37 +3164,6 @@ pub struct ChatDialogRating {
     pub comment: Option<String>,
     /// Оценка разговора: от 1 (плохо) до 5 (отлично)
     pub score: i64,
-}
-
-/// Оценка разговора
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ChatDialogRatingBody {
-    /// Комментарий человека, необязательный; предел длины — comment_chars из GET …/chat/rating-options
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "nullable")]
-    pub comment: Option<Option<String>>,
-    /// Оценка разговора: от 1 (плохо) до 5 (отлично). Повторная оценка заменяет прежнюю
-    pub score: i64,
-}
-
-impl ChatDialogRatingBody {
-    /// Creates the model from its required fields; every optional field is unset.
-    pub fn new(score: i64) -> Self {
-        Self {
-            comment: None,
-            score,
-        }
-    }
-}
-
-/// Разговор с новым названием
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatDialogRenamed {
-    /// id разговора (обычно UUID): по нему продолжают разговор (dialog_id), открывают его GET …/chat/{id} и стирают
-    pub id: String,
-    /// Название разговора теперь
-    pub title: String,
-    pub title_source: ChatTitleSource,
 }
 
 /// Разговор в списке
@@ -5048,72 +4181,9 @@ impl ChatMention {
     }
 }
 
-/// То, что можно упомянуть через «@»
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatMentionItem {
-    /// Вторая строка: сумма документа, БИН контрагента, дата задания; null — нечего добавить
-    pub hint: Option<String>,
-    /// id для поля mentions вопроса
-    pub id: String,
-    /// Как показать в списке и в поле ввода: название документа с номером, имя контрагента, название задания (данные компании)
-    pub title: String,
-    /// Что упомянуто: `proposal` — предложение (документ для 1С), id — его номер P-000123; `counterparty` — контрагент из 1С компании, id — его ссылка из поиска; `batch` — задание пачки (разбор выписки, входящие ЭСФ), id — bat_…
-    #[serde(rename = "type")]
-    pub type_: ChatMentionItemType,
-}
-
-string_enum! {
-    /// Что упомянуто: `proposal` — предложение (документ для 1С), id — его номер P-000123; `counterparty` — контрагент из 1С компании, id — его ссылка из поиска; `batch` — задание пачки (разбор выписки, входящие ЭСФ), id — bat_…
-    ChatMentionItemType {
-        Proposal = "proposal",
-        Counterparty = "counterparty",
-        Batch = "batch",
-    }
-}
-
-/// Что можно упомянуть через «@»
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatMentionSearch {
-    /// Найденное, по видам в порядке запроса; внутри вида — свежие сверху
-    pub data: Vec<ChatMentionItem>,
-    /// Виды, по которым поиск сейчас невозможен, и почему: кабинет прячет раздел или показывает причину
-    pub unavailable: Vec<ChatMentionUnavailable>,
-}
-
 string_enum! {
     /// Что упомянуто: `proposal` — предложение (документ для 1С), id — его номер P-000123; `counterparty` — контрагент из 1С компании, id — его ссылка из поиска; `batch` — задание пачки (разбор выписки, входящие ЭСФ), id — bat_…
     ChatMentionType {
-        Proposal = "proposal",
-        Counterparty = "counterparty",
-        Batch = "batch",
-    }
-}
-
-/// Вид упоминаний, который сейчас не найти
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatMentionUnavailable {
-    /// `no_access` — нет права видеть документы компании; `onec_not_linked` — 1С не подключена; `onec_unavailable` — 1С сейчас не ответила
-    pub reason: ChatMentionUnavailableReason,
-    /// Что упомянуто: `proposal` — предложение (документ для 1С), id — его номер P-000123; `counterparty` — контрагент из 1С компании, id — его ссылка из поиска; `batch` — задание пачки (разбор выписки, входящие ЭСФ), id — bat_…
-    #[serde(rename = "type")]
-    pub type_: ChatMentionUnavailableType,
-}
-
-string_enum! {
-    /// `no_access` — нет права видеть документы компании; `onec_not_linked` — 1С не подключена; `onec_unavailable` — 1С сейчас не ответила
-    ChatMentionUnavailableReason {
-        NoAccess = "no_access",
-        OnecNotLinked = "onec_not_linked",
-        OnecUnavailable = "onec_unavailable",
-    }
-}
-
-string_enum! {
-    /// Что упомянуто: `proposal` — предложение (документ для 1С), id — его номер P-000123; `counterparty` — контрагент из 1С компании, id — его ссылка из поиска; `batch` — задание пачки (разбор выписки, входящие ЭСФ), id — bat_…
-    ChatMentionUnavailableType {
         Proposal = "proposal",
         Counterparty = "counterparty",
         Batch = "batch",
@@ -5128,20 +4198,6 @@ tagged_union! {
     }
 }
 
-/// Оценка ответа после изменения
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatMessageRated {
-    /// id разговора (обычно UUID): по нему продолжают разговор (dialog_id), открывают его GET …/chat/{id} и стирают
-    pub dialog_id: String,
-    /// id сообщения в истории
-    pub message_id: String,
-    /// Оценка теперь; null — снята
-    pub rating: Option<ChatMessageRating>,
-    /// Номер ответа
-    pub turn_no: i64,
-}
-
 /// Оценка ответа ИИ человеком
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -5154,38 +4210,6 @@ pub struct ChatMessageRating {
     pub reason: Option<String>,
     /// up — палец вверх, down — палец вниз
     pub vote: ChatMessageRatingVote,
-}
-
-/// Оценка ответа
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ChatMessageRatingBody {
-    /// Комментарий человека, необязательный; предел длины — comment_chars из GET …/chat/rating-options
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "nullable")]
-    pub comment: Option<Option<String>>,
-    /// Причина оценки down — ключ из GET …/chat/rating-options; можно прислать позже повторным PUT. У оценки up причины нет
-    #[serde(default, skip_serializing_if = "Option::is_none", with = "nullable")]
-    pub reason: Option<Option<String>>,
-    /// up — ответ хороший, down — плохой. Повторная оценка того же ответа заменяет прежнюю
-    pub vote: ChatMessageRatingBodyVote,
-}
-
-impl ChatMessageRatingBody {
-    /// Creates the model from its required fields; every optional field is unset.
-    pub fn new(vote: ChatMessageRatingBodyVote) -> Self {
-        Self {
-            comment: None,
-            reason: None,
-            vote,
-        }
-    }
-}
-
-string_enum! {
-    /// up — ответ хороший, down — плохой. Повторная оценка того же ответа заменяет прежнюю
-    ChatMessageRatingBodyVote {
-        Up = "up",
-        Down = "down",
-    }
 }
 
 string_enum! {
@@ -5338,47 +4362,6 @@ pub struct ChatQuestion {
     pub text: String,
 }
 
-/// Предложение оценить закрыто
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatRatingDismissed {
-    /// id разговора (обычно UUID): по нему продолжают разговор (dialog_id), открывают его GET …/chat/{id} и стирают
-    pub id: String,
-    /// Всегда false
-    pub rating_prompt: bool,
-}
-
-/// Настройки формы оценки
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatRatingOptions {
-    /// Предел длины комментария в знаках; 0 — поле комментария не показывать
-    pub comment_chars: i64,
-    /// Шкала оценки разговора
-    pub dialog_scores: ChatRatingOptionsDialogScores,
-    /// Причины оценки «вниз», по порядку показа
-    pub reasons: Vec<ChatRatingOptionsReasonItem>,
-}
-
-/// Шкала оценки разговора
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatRatingOptionsDialogScores {
-    /// Высшая оценка разговора
-    pub max: i64,
-    /// Низшая оценка разговора
-    pub min: i64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatRatingOptionsReasonItem {
-    /// Ключ причины — его слать в reason
-    pub key: String,
-    /// Название для показа
-    pub title: String,
-}
-
 /// Итог «Стоп»
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -5392,64 +4375,6 @@ pub struct ChatStopResult {
     pub stopped: bool,
 }
 
-/// Подсказка пустого чата
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatSuggestion {
-    /// `ask` — подставить `prompt` в поле ввода; `connect_onec` — открыть подключение 1С
-    pub action: ChatSuggestionAction,
-    /// Код подсказки — постоянное имя карточки в настройке (для значка и аналитики); текст по нему подбирать не нужно
-    pub code: String,
-    /// Пояснение под заголовком
-    pub hint: String,
-    /// Текст вопроса для поля ввода при нажатии (у `connect_onec` не нужен — совпадает с заголовком)
-    pub prompt: String,
-    /// Карточка сезонная: показана, потому что сегодня её окно показа; такие стоят в разделе первыми
-    pub seasonal: bool,
-    /// Заголовок карточки на языке ответа, даты уже подставлены
-    pub title: String,
-}
-
-string_enum! {
-    /// `ask` — подставить `prompt` в поле ввода; `connect_onec` — открыть подключение 1С
-    ChatSuggestionAction {
-        Ask = "ask",
-        ConnectOnec = "connect_onec",
-    }
-}
-
-/// Раздел подсказок
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatSuggestionGroup {
-    /// Код раздела — постоянное имя (для значка вкладки)
-    pub code: String,
-    /// Подсказки раздела по порядку показа: сезонные первыми; только подходящие компании сейчас и доступные человеку по правам; не больше настройки chat.suggestions_per_group
-    pub suggestions: Vec<ChatSuggestion>,
-    /// Название раздела на языке ответа
-    pub title: String,
-}
-
-/// Подсказки пустого чата с текстами — по состоянию компании, правам человека и календарю
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatSuggestions {
-    /// Разделы по порядку показа; пустых разделов нет
-    pub data: Vec<ChatSuggestionGroup>,
-    /// Язык текстов в ответе
-    pub locale: ChatSuggestionsLocale,
-    /// Подключена ли 1С компании: от этого зависит набор подсказок
-    pub onec_linked: bool,
-}
-
-string_enum! {
-    /// Язык текстов в ответе
-    ChatSuggestionsLocale {
-        Ru = "ru",
-        Kk = "kk",
-    }
-}
-
 /// Кусок размышлений ответа по порядку блоков
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -5459,18 +4384,6 @@ pub struct ChatThinkingPart {
     /// Есть — блок не по-русски и ещё не переведён: перевод — POST …/chat/{id}/thinking/{translate_id}/translate, когда человек раскрыл шаги
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translate_id: Option<String>,
-}
-
-/// Блок размышления по-русски
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ChatThinkingTranslation {
-    /// true — перевод уже был, модель не звали
-    pub cached: bool,
-    /// id блока размышления не по-русски (16 hex): тот же в событии thinking и в истории
-    pub id: String,
-    /// Блок по-русски
-    pub text: String,
 }
 
 string_enum! {
@@ -5874,157 +4787,6 @@ pub struct CompanyAutonomyDefaults {
     pub max_amount_per_document_tiyn: i64,
 }
 
-/// Уровни доверия и потолки компании целиком (не переданный вид — L1, null — умолчание платформы).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct CompanyAutonomyInput {
-    /// Уровень доверия по видам документов (ключ — вид, как в kinds правила автоодобрения). Не указанный вид — L1. Отмены документа (revert) в списке нет: её всегда решает человек, подпись ЭСФ и закрытие месяца не поднимаются никогда.
-    pub levels: CompanyAutonomyInputLevels,
-    /// Потолок суммы всех записей компании без человека за день по Алматы (все сценарии и выписка DirectBank вместе), в тиынах. null — по умолчанию платформы
-    pub max_amount_per_day_tiyn: Option<i64>,
-    /// Потолок одного документа, записанного без человека, в тиынах (1 ₸ = 100 тиын). null — по умолчанию платформы (настройка automations.money)
-    pub max_amount_per_document_tiyn: Option<i64>,
-}
-
-impl CompanyAutonomyInput {
-    /// Creates the model from its required fields; every optional field is unset.
-    pub fn new(
-        levels: CompanyAutonomyInputLevels,
-        max_amount_per_day_tiyn: Option<i64>,
-        max_amount_per_document_tiyn: Option<i64>,
-    ) -> Self {
-        Self {
-            levels,
-            max_amount_per_day_tiyn,
-            max_amount_per_document_tiyn,
-        }
-    }
-}
-
-/// Уровень доверия по видам документов (ключ — вид, как в kinds правила автоодобрения). Не указанный вид — L1. Отмены документа (revert) в списке нет: её всегда решает человек, подпись ЭСФ и закрытие месяца не поднимаются никогда.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct CompanyAutonomyInputLevels {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub advance_report: Option<CompanyAutonomyInputLevelsAdvanceReport>,
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bank_payment: Option<CompanyAutonomyInputLevelsBankPayment>,
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bank_receipt: Option<CompanyAutonomyInputLevelsBankReceipt>,
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cash_order_in: Option<CompanyAutonomyInputLevelsCashOrderIn>,
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cash_order_out: Option<CompanyAutonomyInputLevelsCashOrderOut>,
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub contract: Option<CompanyAutonomyInputLevelsContract>,
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub counterparty: Option<CompanyAutonomyInputLevelsCounterparty>,
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub inventory_writeoff: Option<CompanyAutonomyInputLevelsInventoryWriteoff>,
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub purchase: Option<CompanyAutonomyInputLevelsPurchase>,
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sale: Option<CompanyAutonomyInputLevelsSale>,
-}
-
-string_enum! {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    CompanyAutonomyInputLevelsAdvanceReport {
-        L1 = "L1",
-        L2 = "L2",
-        L3 = "L3",
-    }
-}
-
-string_enum! {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    CompanyAutonomyInputLevelsBankPayment {
-        L1 = "L1",
-        L2 = "L2",
-        L3 = "L3",
-    }
-}
-
-string_enum! {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    CompanyAutonomyInputLevelsBankReceipt {
-        L1 = "L1",
-        L2 = "L2",
-        L3 = "L3",
-    }
-}
-
-string_enum! {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    CompanyAutonomyInputLevelsCashOrderIn {
-        L1 = "L1",
-        L2 = "L2",
-        L3 = "L3",
-    }
-}
-
-string_enum! {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    CompanyAutonomyInputLevelsCashOrderOut {
-        L1 = "L1",
-        L2 = "L2",
-        L3 = "L3",
-    }
-}
-
-string_enum! {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    CompanyAutonomyInputLevelsContract {
-        L1 = "L1",
-        L2 = "L2",
-        L3 = "L3",
-    }
-}
-
-string_enum! {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    CompanyAutonomyInputLevelsCounterparty {
-        L1 = "L1",
-        L2 = "L2",
-        L3 = "L3",
-    }
-}
-
-string_enum! {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    CompanyAutonomyInputLevelsInventoryWriteoff {
-        L1 = "L1",
-        L2 = "L2",
-        L3 = "L3",
-    }
-}
-
-string_enum! {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    CompanyAutonomyInputLevelsPurchase {
-        L1 = "L1",
-        L2 = "L2",
-        L3 = "L3",
-    }
-}
-
-string_enum! {
-    /// `L1` — ИИ только готовит, записывает человек (по умолчанию); `L2` — автоодобрение пишет черновиком, без проведения; `L3` — пишет и проводит
-    CompanyAutonomyInputLevelsSale {
-        L1 = "L1",
-        L2 = "L2",
-        L3 = "L3",
-    }
-}
-
 /// Уровень доверия ИИ по каждому виду документов (все виды, кроме отмены документа: её всегда решает человек)
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -6347,90 +5109,6 @@ pub struct DirectBankPollResult {
     pub job_id: Option<String>,
 }
 
-/// Tungo Connector — программа в офисе; null — ещё не выпущен
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct DownloadConnector {
-    /// По файлу на систему и архитектуру
-    pub files: Vec<DownloadConnectorFile>,
-    /// Что нового — для человека (Markdown)
-    pub notes: String,
-    /// Когда выпущен. ISO 8601 в UTC (…Z); показывать по времени Казахстана — Asia/Almaty (UTC+5), а не по поясу браузера
-    pub published_at: String,
-    /// Версия
-    pub version: String,
-}
-
-/// Установщик Tungo Connector для системы: windows — .exe, darwin — .pkg
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct DownloadConnectorFile {
-    /// Архитектура
-    pub arch: DownloadConnectorFileArch,
-    /// Имя файла
-    pub name: String,
-    /// Система
-    pub os: DownloadConnectorFileOs,
-    /// SHA-256 файла, 64 шестнадцатеричных знака
-    pub sha256: String,
-    /// Размер, байт
-    pub size: i64,
-    /// https-адрес файла в выпуске TungoAI/tungo-releases на GitHub
-    pub url: String,
-}
-
-string_enum! {
-    /// Архитектура
-    DownloadConnectorFileArch {
-        Amd64 = "amd64",
-        Arm64 = "arm64",
-    }
-}
-
-string_enum! {
-    /// Система
-    DownloadConnectorFileOs {
-        Windows = "windows",
-        Darwin = "darwin",
-        Linux = "linux",
-    }
-}
-
-/// Файл выпуска
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct DownloadFile {
-    /// Имя файла
-    pub name: String,
-    /// SHA-256 файла, 64 шестнадцатеричных знака
-    pub sha256: String,
-    /// Размер, байт
-    pub size: i64,
-    /// https-адрес файла в выпуске TungoAI/tungo-releases на GitHub
-    pub url: String,
-}
-
-/// Расширение Tungo для 1С (Tungo.cfe); null — ещё не выпущено
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct DownloadOnecExtension {
-    pub file: DownloadFile,
-    /// Что нового — для человека (Markdown)
-    pub notes: String,
-    /// Когда выпущен. ISO 8601 в UTC (…Z); показывать по времени Казахстана — Asia/Almaty (UTC+5), а не по поясу браузера
-    pub published_at: String,
-    /// Версия
-    pub version: String,
-}
-
-/// Последние выпуски Tungo для скачивания
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct Downloads {
-    pub connector: Option<DownloadConnector>,
-    pub onec_extension: Option<DownloadOnecExtension>,
-}
-
 /// Тело любой ошибки API (статусы 4xx и 5xx): `{"type":"error","error":{"type":"…","code":"…","message":"…"},"request_id":"…"}`. Интерфейс ветвится по error.type и error.code, человеку показывает error.message и request_id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -6497,6 +5175,15 @@ pub struct ErrorDetail {
     /// - `staff_access_not_configured` (503) — админка, доступы: нет ключа Cloudflare (CLOUDFLARE_STAFF_ACCESS_TOKEN) или групп служб — экран только показывает
     /// - `staff_access_nothing_to_mail` (409) — админка, доступы: у человека нет открытых служб — письмо слать не о чем
     /// - `unknown_service` (400) — админка, доступы: такой службы нет в списке services сводки
+    /// - `unknown_role` (400) — админка, доступы: у службы нет такой роли — роли службы в roles сводки
+    /// - `role_for_unknown_service` (400) — админка, доступы: роль задана для службы, которую в этом запросе не выдают
+    /// - `staff_access_not_granted` (409) — админка, доступы: служба этому человеку не выдана — роль менять не у чего, сначала выдать
+    /// - `staff_admin_not_configured` (503) — админка, доступы: вход в админку экран не ведёт — нет группы Access админки (STAFF_ADMIN_GROUP, выкат tungo-infra)
+    /// - `staff_admin_not_granted` (409) — админка, доступы: админка человеку не выдана — приглашать не к чему
+    /// - `staff_admin_nothing_to_invite` (409) — админка, доступы: учётка и второй фактор уже есть — приглашать не нужно, подтвердите выдачу
+    /// - `staff_access_remove_incomplete` (409) — админка, доступы: удалить сотрудника нельзя — не всё забрано (сбой группы Access, учётки или сессий); «Повторить» и снова удалить
+    /// - `staff_access_superadmin` (409) — админка, доступы: это суперадминистратор — он входит во все службы по выкату (SUPERADMIN_EMAILS), экран его доступ не меняет
+    /// - `staff_role_change_unsupported` (409) — админка, доступы: служба роль на месте не меняет (role_change = false) — забрать и выдать с новой ролью
     /// - `site_slug_taken` (409) — админка, сайт: статья с таким адресом уже есть
     /// - `site_slug_locked` (409) — админка, сайт: адрес опубликованной статьи не меняется
     /// - `site_post_incomplete` (409) — админка, сайт: статью нельзя опубликовать — нет одной из языковых версий, поля, в тексте HTML, чужая картинка или ссылка на неопубликованную статью/документ; фразы — в error.blockers
@@ -6631,7 +5318,7 @@ pub struct ErrorDetail {
     /// - `company_cap_reached` (402) — достигнут месячный потолок доп. использования компании. Письмо владельцу и админам уже отправлено. resets_at — 1-е число; раньше — если админ поднимет потолок (PUT /v1/workspaces/{ws}/team/company-caps/{co})
     /// - `member_cap_reached` (402) — достигнут личный месячный потолок доп. использования сотрудника. resets_at — 1-е число; раньше — если админ поднимет его потолок
     /// - `key_cap_reached` (402) — достигнут месячный потолок расхода ключа API (или остаток меньше оценки одного вызова). resets_at — 1-е число
-    /// - `platform_balance_exhausted` (402) — баланс платформы пуст: вызов по ключу или автоматизация не сделаны. Пополнить — POST /v1/workspaces/{ws}/platform/purchases или автопополнением
+    /// - `platform_balance_exhausted` (402) — баланс платформы пуст: вызов по ключу или автоматизация не сделаны. Пополняет владелец или админ организации в кабинете (раздел «Платформа») или автопополнение
     /// - `platform_cap_reached` (402) — достигнут месячный потолок трат платформы. resets_at — 1-е число следующего месяца, 00:00 по Алматы; раньше — поднять потолок в PUT /v1/workspaces/{ws}/platform/account
     /// - `platform_disabled` (402) — платформа выключена в организации: вызовы по ключам и автоматизации остановлены. Включить — PUT /v1/workspaces/{ws}/platform/account
     /// - `free_plan_chat_only` (402) — бесплатный тариф: пачки из кабинета только на платных тарифах. Ключам API и автоматизациям тариф не нужен
@@ -6642,9 +5329,10 @@ pub struct ErrorDetail {
     /// - `missing_permission` (403) — не хватает права в компании (или у ключа API); какого — в поле permission
     /// - `login_method_not_allowed` (403) — организация пускает к своим данным только после входа другим способом; какими — в allowed_methods. Предложить выйти и войти так
     /// - `ip_not_allowed` (403) — ключ API не принимает запросы с этого адреса — поправить allowed_ips ключа (PATCH …/api-keys/{id}) или вызывать с разрешённого адреса
+    /// - `write_limits_required` (400) — выпуск или правка ключа API с правом proposals.approve без обоих пределов суммы записи в 1С (write_max_amount_per_document_tiyn и write_max_amount_per_day_tiyn)
     /// - `key_write_limit` (403) — запись в 1С по ключу API — сверх его пределов (сумма на документ или в день, виды документов) или правило автоодобрения шире пределов ключа; в сообщении — что и на сколько
     /// - `human_only` (403) — это решение принимает только человек в кабинете Tungo, не ключ API: например, отклонить «не знаем, записан ли» на снимке базы без проверки 1С (confirm_unknown_write)
-    /// - `autonomy_raise_requires_session` (403) — поднять уровень доверия ИИ или потолки компании можно только владельцу или админу организации из кабинета; ключом API — только понизить
+    /// - `autonomy_raise_requires_session` (403) — поднять уровень доверия ИИ или потолки компании можно только владельцу или админу организации из кабинета
     /// - `id_path_required` (400) — для автоодобрения по хуку задайте хуку id_path — путь к номеру операции в теле события: без него повтор доставки нельзя отличить от новой операции
     /// - `directbank_rule_exists` (400) — у компании уже есть сценарий с правилом для выписки DirectBank — правило выписки одно на компанию
     /// - `event_not_found` (404) — события нет в этой компании или оно удалено по сроку хранения — для пробного прогона выберите событие посвежее
@@ -6671,7 +5359,6 @@ pub struct ErrorDetail {
     /// - `managed_by_sso` (403) — удаление аккаунта: аккаунт ведёт организация (SSO или SCIM) — удаляет её администратор; организации — в workspaces
     /// - `fresh_session_required` (403) — удаление аккаунта без почты (Telegram): нужен свежий вход — выйти, войти снова и подтвердить
     /// - `api_key_not_allowed` (403) — действие только из кабинета (сессия), не по ключу API: удаление аккаунта
-    /// - `not_own_key` (403) — по ключу API виден только расход самого этого ключа
     /// - `webhooks_not_in_plan` (403) — вебхуков нет в тарифе организации
     /// - `admin_2fa_required` (403) — админ-API: у администратора платформы нет второго фактора или эта сессия не подтверждена кодом приложения-аутентификатора (POST /v1/auth/two-factor/enable, затем verify-totp)
     /// - `access_pass_invalid` (401) — админ-API: пропуск Cloudflare Access не принят (подпись, издатель, приложение) — обновить страницу админки и войти в Access заново
@@ -6692,7 +5379,6 @@ pub struct ErrorDetail {
     /// - `target_two_factor_required` (409) — смена ролей платформы: новую роль (admin, admin_pd, superadmin) можно выдать только человеку с уже включённым и подтверждённым вторым фактором; снять роль можно и без него
     /// - `no_companies_permissions` (400) — ключу без доступа к компаниям (no_companies) нельзя дать права, действующие в компаниях: убрать их или выбрать компании
     /// - `webhooks_require_all_companies` (403) — вебхуки — только ключу на все компании организации (при выпуске ключа — 400 с тем же code)
-    /// - `audit_requires_all_companies` (403) — журнал организации — только ключу на все компании организации
     /// - `policy_blocked` (403) — одобрение: организация не доверяет ИИ записывать такой документ этим способом (поле level — уровень доверия); одобрить по одному или поднять уровень
     /// - `onec_copy_disabled` (403) — загрузка копии базы 1С отключена на платформе: вариант «Загрузить копию базы» спрятать (onec.copy_upload в GET /v1/me), предложить 1С напрямую или Tungo Connector
     /// - `onec_read_only` (403) — одобрение: у пользователя 1С из подключения нет права записи — дать права в 1С
@@ -7478,26 +6164,22 @@ pub struct FormOnecObject {
     pub ref_: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct GetWorkspacePlatformAuditResponse {
-    /// Записи этой страницы, от новых к старым
-    pub data: Vec<AuditEntry>,
-    /// Курсор следующей страницы. Чтобы получить её — тот же запрос (с теми же фильтрами) и `?cursor=<это значение>`. null — страниц больше нет (кнопку «Ещё» спрятать). Курсор непрозрачный: не разбирать и не собирать самому, хранить только до следующего запроса. Пустой data с не-null курсором не бывает.
-    pub next_cursor: Option<String>,
-    /// Сколько всего записей под этими фильтрами (курсор не учитывается). Считается не дальше 10 000: если записей больше — здесь 10 000 и total_more = true
-    pub total: i64,
-    /// true — записей больше, чем total: писать «больше 10 000», а не точное число
-    pub total_more: bool,
+string_enum! {
+    /// Формат файла: xlsx — Excel (все листы); csv — первый лист (UTF-8 с BOM, разделитель — точка с запятой); pdf — все листы разделами на A4 (application/pdf, шрифт вложен: кириллица и казахские буквы). По умолчанию xlsx
+    GetCompanyBatchExportFormat {
+        Xlsx = "xlsx",
+        Csv = "csv",
+        Pdf = "pdf",
+    }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct GetWorkspacePlatformLedgerResponse {
-    /// Элементы этой страницы, в порядке списка (обычно от новых к старым)
-    pub data: Vec<PlatformLedgerEntry>,
-    /// Курсор следующей страницы. Чтобы получить её — тот же запрос (с теми же фильтрами) и `?cursor=<это значение>`. null — страниц больше нет (кнопку «Ещё» спрятать). Курсор непрозрачный: не разбирать и не собирать самому, хранить только до следующего запроса. Пустой data с не-null курсором не бывает.
-    pub next_cursor: Option<String>,
+string_enum! {
+    /// Формат файла: xlsx — Excel (все листы); csv — первый лист (UTF-8 с BOM, разделитель — точка с запятой); pdf — все листы разделами на A4 (application/pdf, шрифт вложен: кириллица и казахские буквы). По умолчанию xlsx
+    GetCompanyProposalExportFormat {
+        Xlsx = "xlsx",
+        Csv = "csv",
+        Pdf = "pdf",
+    }
 }
 
 /// Сам файл JSON для «Загрузить (JSON)» в КНП ИСНА — сохранить как есть (Content-Disposition: attachment с именем файла), не разбирать
@@ -7652,47 +6334,11 @@ string_enum! {
 }
 
 string_enum! {
-    /// Язык названий причин; по умолчанию ru
-    ListCompanyChatRatingOptionsLang {
-        Ru = "ru",
-        Kk = "kk",
-    }
-}
-
-string_enum! {
-    /// Язык текстов — язык интерфейса кабинета. Не передан — язык ответов ИИ из профиля (`kk` — по-казахски, иначе по-русски)
-    ListCompanyChatSuggestionsLang {
-        Ru = "ru",
-        Kk = "kk",
-    }
-}
-
-string_enum! {
     /// true — только отправленные на одобрение и ещё не решённые; false — только остальные
     ListCompanyProposalsApprovalRequested {
         True = "true",
         False = "false",
     }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ListUsageRatesResponse {
-    /// Элементы списка — весь список одним ответом, без страниц
-    pub data: Vec<UsageRate>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ListWorkspacePlatformRequestsResponse {
-    /// Элементы этой страницы, в порядке списка (обычно от новых к старым)
-    pub data: Vec<PlatformRequest>,
-    /// Курсор следующей страницы. Чтобы получить её — тот же запрос (с теми же фильтрами) и `?cursor=<это значение>`. null — страниц больше нет (кнопку «Ещё» спрятать). Курсор непрозрачный: не разбирать и не собирать самому, хранить только до следующего запроса. Пустой data с не-null курсором не бывает.
-    pub next_cursor: Option<String>,
-    /// Сколько всего записей под этими фильтрами (курсор не учитывается). Считается не дальше 10 000: если записей больше — здесь 10 000 и total_more = true
-    pub total: i64,
-    /// true — записей больше, чем total: писать «больше 10 000», а не точное число
-    pub total_more: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -7881,367 +6527,14 @@ string_enum! {
     }
 }
 
-/// Счёт платформы для разработчиков: баланс, настройки и траты месяца; ключу на часть компаний — только баланс и потолок. С чатом не пересекается.
+/// Остаток баланса платформы организации. Пополняет владелец или админ в кабинете; история движений и расход — там же.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
-pub struct PlatformAccount {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auto_reload: Option<PlatformAutoReload>,
-    /// Сколько автопополнение списало за этот месяц. Нет у ключа на часть компаний в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auto_reload_spent_tiyn: Option<i64>,
-    /// Баланс платформы в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
+pub struct PlatformBalance {
+    /// Остаток баланса платформы в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
     pub balance_tiyn: i64,
-    /// Почему вызовы сейчас не пройдут: disabled — платформа выключена, cap — достигнут месячный потолок, balance — баланс закончился; null — всё в порядке. Нет у ключа на часть компаний
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub blocked_reason: Option<PlatformAccountBlockedReason>,
-    /// Выключатель платформы: false — вызовы по ключам и автоматизации останавливаются (402 platform_disabled)
+    /// Включена ли платформа: false — вызовы по ключам и автоматизации стоят (402 platform_disabled), даже при остатке
     pub enabled: bool,
-    /// Месяц по Алматы — его первое число, ГГГГ-ММ-ДД (календарная дата, без пояса — не переводить)
-    pub month: String,
-    /// Месячный потолок трат в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸); null — без потолка
-    pub monthly_cap_tiyn: Option<i64>,
-    /// Границы суммы пополнения. Нет у ключа на часть компаний
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub purchase_limits: Option<PlatformAccountPurchaseLimits>,
-    /// Траты платформы за этот месяц. Нет у ключа на часть компаний в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spent_tiyn: Option<i64>,
-}
-
-string_enum! {
-    /// Почему вызовы сейчас не пройдут: disabled — платформа выключена, cap — достигнут месячный потолок, balance — баланс закончился; null — всё в порядке. Нет у ключа на часть компаний
-    PlatformAccountBlockedReason {
-        Disabled = "disabled",
-        Cap = "cap",
-        Balance = "balance",
-    }
-}
-
-/// Границы суммы пополнения. Нет у ключа на часть компаний
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformAccountPurchaseLimits {
-    /// Наибольшая сумма пополнений за сутки в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub daily_max_tiyn: i64,
-    /// Наибольшее пополнение за раз в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub max_tiyn: i64,
-    /// Наименьшее пополнение в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub min_tiyn: i64,
-    /// Сколько уже пополнено сегодня (сутки по Алматы; платежи без итога тоже в счёте) — тот же счёт, что у предела daily_max_tiyn в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub today_tiyn: i64,
-}
-
-/// Автопополнение баланса платформы.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformAutoReload {
-    /// На сколько пополнять, в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸); null — не задано
-    pub amount_tiyn: Option<i64>,
-    /// Включено ли автопополнение с карты организации
-    pub enabled: bool,
-    /// Автопополнений за календарный месяц по Алматы не больше этого; месячный потолок трат исчерпан — автопополнения нет
-    pub monthly_count_max: i64,
-    /// Сколько автопополнение может списать за месяц, в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸); null — предел платформы
-    pub monthly_limit_tiyn: Option<i64>,
-    /// Порог: баланс ниже — пополнить, в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸); null — не задан
-    pub threshold_tiyn: Option<i64>,
-}
-
-/// Движение баланса платформы.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformLedgerEntry {
-    /// Изменение баланса в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸): плюс — пришло, минус — ушло
-    pub amount_tiyn: i64,
-    /// Ключ вызова (key_…) у usage; null — сценарий, сохранённый по сессии, и остальные виды
-    pub api_key_id: Option<String>,
-    /// Когда, ISO 8601 UTC
-    pub at: String,
-    /// Баланс после движения в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub balance_after_tiyn: i64,
-    /// Документы пополнения (kind = purchase) из его платежа. null — у остальных видов и у ключа не на все компании. Файл PDF ядро не формирует: чек выпускает касса, ссылка появляется в receipt_url
-    pub documents: Option<PlatformLedgerEntryDocuments>,
-    /// id движения (led_…); он же — курсор
-    pub id: String,
-    /// Вид: `purchase` — пополнение с карты; `usage` — списание за вызов модели; `refund` — возврат на карту (баланс уменьшается); `adjustment` — корректировка поддержкой или возврат удержанной суммы
-    pub kind: PlatformLedgerEntryKind,
-    /// Модель вызова у usage; null — у остальных видов
-    pub model: Option<String>,
-    /// Пояснение для людей (у корректировок); null — нет
-    pub note: Option<String>,
-    /// Платёж картой (pay_…) у пополнения и возврата; null — без платежа
-    pub payment_id: Option<String>,
-    /// id вызова модели у usage (тот же, что в расходе хода); null — у остальных видов
-    pub request_id: Option<String>,
-}
-
-/// Документы пополнения (kind = purchase) из его платежа. null — у остальных видов и у ключа не на все компании. Файл PDF ядро не формирует: чек выпускает касса, ссылка появляется в receipt_url
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformLedgerEntryDocuments {
-    /// Устарело: номер акта (ACT-…) только у старых платежей; у новых — null, акт ежемесячный (GET /v1/workspaces/{ws}/documents)
-    pub act_number: Option<String>,
-    /// Номер счёта на оплату по этому пополнению (TG-…); null — нет
-    pub invoice_number: Option<String>,
-    /// Чек ККМ: not_required — не нужен; pending — выпускается; issued — выпущен (ссылка в receipt_url); failed — не выпустился, мы разбираемся; null — платёж ещё не прошёл
-    pub receipt_status: Option<PlatformLedgerEntryDocumentsReceiptStatus>,
-    /// Ссылка на чек ККМ этого пополнения — «Чек» в истории; null — чек ещё не выпущен или не нужен (см. receipt_status)
-    pub receipt_url: Option<String>,
-}
-
-string_enum! {
-    /// Чек ККМ: not_required — не нужен; pending — выпускается; issued — выпущен (ссылка в receipt_url); failed — не выпустился, мы разбираемся; null — платёж ещё не прошёл
-    PlatformLedgerEntryDocumentsReceiptStatus {
-        NotRequired = "not_required",
-        Pending = "pending",
-        Issued = "issued",
-        Failed = "failed",
-    }
-}
-
-string_enum! {
-    /// Вид: `purchase` — пополнение с карты; `usage` — списание за вызов модели; `refund` — возврат на карту (баланс уменьшается); `adjustment` — корректировка поддержкой или возврат удержанной суммы
-    PlatformLedgerEntryKind {
-        Purchase = "purchase",
-        Usage = "usage",
-        Refund = "refund",
-        Adjustment = "adjustment",
-    }
-}
-
-/// Действующие пределы платформы и сколько от них осталось.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformLimits {
-    /// Одновременные ходы ИИ
-    pub concurrent_turns: PlatformLimitsConcurrentTurns,
-    /// Размеры файлов и тел запросов
-    pub files: PlatformLimitsFiles,
-    /// Частота запросов; сверх предела — 429 rate_limited
-    pub rate: PlatformLimitsRate,
-}
-
-/// Одновременные ходы ИИ
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformLimitsConcurrentTurns {
-    /// Сколько мест занято у этого ключа; null — счётчик не запрашивали
-    pub in_use: Option<i64>,
-    /// Сколько ходов ИИ по одному ключу могут идти одновременно; сверх — 429 concurrent_turns_limit
-    pub limit: i64,
-}
-
-/// Размеры файлов и тел запросов
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformLimitsFiles {
-    /// Один архив, байт; в attachments_total_bytes не входит. Больше attachment_bytes — только загрузкой по частям (POST …/chat/uploads)
-    pub archive_bytes: i64,
-    /// Файлов в архиве вместе с вложенными архивами
-    pub archive_files: i64,
-    /// Архивов (.zip, .rar, .7z) в одном сообщении
-    pub archives_per_message: i64,
-    /// Один файл, байт (до кодирования в base64)
-    pub attachment_bytes: i64,
-    /// Сколько файлов в одном сообщении чата
-    pub attachments_per_message: i64,
-    /// Все файлы сообщения вместе, байт (до кодирования в base64)
-    pub attachments_total_bytes: i64,
-    /// Тело запроса с выпиской банка, байт; больше — 413 payload_too_large
-    pub bank_statement_request_bytes: i64,
-    /// Тело запроса хода чата целиком, байт (base64 больше файла на треть); больше — 413 payload_too_large
-    pub chat_request_bytes: i64,
-    /// Тело события входящего хука автоматизации, байт; больше — 413 payload_too_large
-    pub hook_event_bytes: i64,
-    /// Одна картинка, байт
-    pub image_bytes: i64,
-    /// Страниц в одном PDF
-    pub pdf_pages: i64,
-    /// Тело остальных запросов, байт; больше — 413 payload_too_large
-    pub request_bytes: i64,
-    /// Часть загрузки архива (PUT …/chat/uploads/{upload_id}/parts/{n}), байт; последняя — остаток
-    pub upload_part_bytes: i64,
-}
-
-/// Частота запросов; сверх предела — 429 rate_limited
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformLimitsRate {
-    /// Частота на один ключ
-    pub key: PlatformLimitsRateKey,
-    /// Частота на все ключи организации вместе
-    pub workspace: PlatformLimitsRateWorkspace,
-}
-
-/// Частота на один ключ
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformLimitsRateKey {
-    /// Предел запросов в минуту на один ключ
-    pub limit_per_minute: i64,
-    /// Сколько осталось в текущей минуте; null — счётчик не запрашивали (по сессии без api_key_id)
-    pub remaining: Option<i64>,
-    /// Через сколько секунд счётчик начнётся заново; 0 — в этой минуте запросов не было; null — счётчик не запрашивали
-    pub reset_in_sec: Option<i64>,
-}
-
-/// Частота на все ключи организации вместе
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformLimitsRateWorkspace {
-    /// Предел запросов в минуту на все ключи организации вместе
-    pub limit_per_minute: i64,
-    /// Сколько осталось в текущей минуте; null — счётчик не запрашивали (по сессии без api_key_id)
-    pub remaining: Option<i64>,
-    /// Через сколько секунд счётчик начнётся заново; 0 — в этой минуте запросов не было; null — счётчик не запрашивали
-    pub reset_in_sec: Option<i64>,
-}
-
-/// Запрос по ключу API в журнале. Тела запросов и ответов не хранятся.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformRequest {
-    /// Ключ запроса (key_…); отказы при входе (выключен, адрес, частота) тоже записаны на него
-    pub api_key_id: String,
-    /// Когда, ISO 8601 UTC
-    pub at: String,
-    /// Номер, присланный вами в x-request-id; null — не присылали или он неверного вида
-    pub client_request_id: Option<String>,
-    /// Компания из адреса (co_…); null — адрес не про компанию
-    pub company_id: Option<String>,
-    /// Цена запроса в тиынах — сколько списано с баланса платформы за вызовы модели этого запроса (ход ИИ; у хода потоком — когда он закончится). null — запрос модель не вызывал; у запросов до появления этого поля тоже null
-    pub cost_tiyn: Option<i64>,
-    /// Сколько шёл ответ, мс. У хода ИИ — до начала потока событий
-    pub duration_ms: i64,
-    /// id строки журнала (rlg_…)
-    pub id: String,
-    /// С какого адреса пришёл запрос; null — не определён
-    pub ip: Option<String>,
-    /// Метод HTTP
-    pub method: String,
-    /// Адрес без строки запроса
-    pub path: String,
-    /// Параметры адреса: значения скрыты («…»), кроме безопасных (limit, from, to и подобных); null — параметров нет
-    pub query: Option<String>,
-    /// Номер запроса (req_…): его же вернул заголовок x-request-id; сообщайте в поддержку
-    pub request_id: String,
-    /// Статус ответа HTTP
-    pub status: i64,
-}
-
-/// Расход платформы за период с разбивкой и токенами всех видов.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformUsage {
-    /// По компаниям, дорогие сверху; null — запрошено ключом не на все компании организации
-    pub by_company: Option<Vec<PlatformUsageByCompanyItem>>,
-    /// По дням (только дни с вызовами), по возрастанию даты
-    pub by_day: Vec<PlatformUsageByDayItem>,
-    /// По ключам, дорогие сверху
-    pub by_key: Vec<PlatformUsageByKeyItem>,
-    /// По моделям, дорогие сверху
-    pub by_model: Vec<PlatformUsageByModelItem>,
-    /// Начало периода, ISO 8601 UTC
-    pub from: String,
-    /// Конец периода (не включительно), ISO 8601 UTC
-    pub to: String,
-    /// Итоги за период
-    pub totals: PlatformUsageTotals,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformUsageByCompanyItem {
-    /// Токены, прочитанные из кэша модели
-    pub cache_read_tokens: i64,
-    /// Токены, записанные в кэш модели
-    pub cache_write_tokens: i64,
-    /// Компания (co_…); null — вызов вне компании
-    pub company_id: Option<String>,
-    /// Стоимость вызовов в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cost_tiyn: i64,
-    /// Токены, отправленные модели (вопрос и контекст)
-    pub input_tokens: i64,
-    /// Токены ответа модели
-    pub output_tokens: i64,
-    /// Сколько вызовов модели
-    pub requests: i64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformUsageByDayItem {
-    /// Токены, прочитанные из кэша модели
-    pub cache_read_tokens: i64,
-    /// Токены, записанные в кэш модели
-    pub cache_write_tokens: i64,
-    /// Стоимость вызовов в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cost_tiyn: i64,
-    /// День по Алматы, ГГГГ-ММ-ДД (календарная дата, без пояса — не переводить)
-    pub day: String,
-    /// Токены, отправленные модели (вопрос и контекст)
-    pub input_tokens: i64,
-    /// Токены ответа модели
-    pub output_tokens: i64,
-    /// Сколько вызовов модели
-    pub requests: i64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformUsageByKeyItem {
-    /// Ключ (key_…); null — сценарии, сохранённые по сессии
-    pub api_key_id: Option<String>,
-    /// Токены, прочитанные из кэша модели
-    pub cache_read_tokens: i64,
-    /// Токены, записанные в кэш модели
-    pub cache_write_tokens: i64,
-    /// Стоимость вызовов в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cost_tiyn: i64,
-    /// Токены, отправленные модели (вопрос и контекст)
-    pub input_tokens: i64,
-    /// Токены ответа модели
-    pub output_tokens: i64,
-    /// Сколько вызовов модели
-    pub requests: i64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformUsageByModelItem {
-    /// Токены, прочитанные из кэша модели
-    pub cache_read_tokens: i64,
-    /// Токены, записанные в кэш модели
-    pub cache_write_tokens: i64,
-    /// Стоимость вызовов в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cost_tiyn: i64,
-    /// Токены, отправленные модели (вопрос и контекст)
-    pub input_tokens: i64,
-    /// Модель
-    pub model: String,
-    /// Токены ответа модели
-    pub output_tokens: i64,
-    /// Сколько вызовов модели
-    pub requests: i64,
-}
-
-/// Итоги за период
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PlatformUsageTotals {
-    /// Токены, прочитанные из кэша модели
-    pub cache_read_tokens: i64,
-    /// Токены, записанные в кэш модели
-    pub cache_write_tokens: i64,
-    /// Стоимость вызовов в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cost_tiyn: i64,
-    /// Токены, отправленные модели (вопрос и контекст)
-    pub input_tokens: i64,
-    /// Токены ответа модели
-    pub output_tokens: i64,
-    /// Сколько вызовов модели
-    pub requests: i64,
 }
 
 /// Счёт бухгалтерского учёта, который документ подставит в реквизит 1С (БУ — бухгалтерский учёт, НУ — налоговый учёт)
@@ -9481,50 +7774,6 @@ pub struct TaxPeriodRef {
     pub title: String,
 }
 
-/// Цена модели ИИ, по которой считается расход.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct UsageRate {
-    /// Цена 1 млн токенов чтения из кэша модели в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cache_read_per_mtok_tiyn: i64,
-    /// Цена 1 млн токенов записи в кэш модели на 1 час (дороже: так кэшируются правила и инструменты) в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cache_write_1h_per_mtok_tiyn: i64,
-    /// Цена 1 млн токенов записи в кэш модели на 5 минут в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cache_write_per_mtok_tiyn: i64,
-    /// С какого момента действует цена, ISO 8601 UTC
-    pub effective_from: String,
-    /// Цена 1 млн входных токенов (вопрос и контекст; токен — кусочек текста) в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub input_per_mtok_tiyn: i64,
-    /// Длинный контекст: если вход вызова вместе с кэшем длиннее above_tokens, весь вызов считается по этим ценам (как в прайсе провайдера); null — у модели одна цена
-    pub long_context: Option<UsageRateLongContext>,
-    /// Модель ИИ: tungo-1-flash, tungo-1, tungo-1-deep (tungo-search — поиск по нормам, tungo-legacy — прежняя)
-    pub model: String,
-    /// Цена 1 млн токенов ответа в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub output_per_mtok_tiyn: i64,
-    /// Название модели для людей
-    pub title: String,
-    /// Цена 1000 запросов поиска на официальных сайтах РК (когда нормы нет в базе знаний); 0 — модель не ищет в интернете в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub web_search_per_1k_tiyn: i64,
-}
-
-/// Цены вызова с длинным контекстом.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct UsageRateLongContext {
-    /// Порог: вход вызова вместе с чтением и записью кэша, токенов
-    pub above_tokens: i64,
-    /// Цена 1 млн токенов чтения из кэша длинного вызова в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cache_read_per_mtok_tiyn: i64,
-    /// Цена 1 млн токенов записи в кэш на 1 час длинного вызова в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cache_write_1h_per_mtok_tiyn: i64,
-    /// Цена 1 млн токенов записи в кэш на 5 минут длинного вызова в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub cache_write_per_mtok_tiyn: i64,
-    /// Цена 1 млн входных токенов длинного вызова в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub input_per_mtok_tiyn: i64,
-    /// Цена 1 млн токенов ответа длинного вызова в тиынах (1 ₸ = 100 тиын; показывать значение / 100 ₸)
-    pub output_per_mtok_tiyn: i64,
-}
-
 /// Итог сверки файла
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -9819,8 +8068,6 @@ tagged_union! {
         ChatTurnCompleted(WebhookEventChatTurnCompleted) = "chat.turn.completed",
         EsfIncomingReceived(WebhookEventEsfIncomingReceived) = "esf.incoming.received",
         OnecConnectionChanged(WebhookEventOnecConnectionChanged) = "onec.connection.changed",
-        PaymentFailed(WebhookEventPaymentFailed) = "payment.failed",
-        PaymentSucceeded(WebhookEventPaymentSucceeded) = "payment.succeeded",
         Ping(WebhookEventPing) = "ping",
         PlatformBalanceExhausted(WebhookEventPlatformBalanceExhausted) = "platform.balance_exhausted",
         PlatformBalanceLow(WebhookEventPlatformBalanceLow) = "platform.balance_low",
@@ -10695,106 +8942,6 @@ string_enum! {
     }
 }
 
-/// Оплата Tungo картой не прошла. Суммы — в тиынах.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct WebhookEventPaymentFailed {
-    /// Компания; null — событие организации (например, оплата) (co_…)
-    pub company_id: Option<String>,
-    /// Когда событие случилось
-    pub created_at: String,
-    /// Данные события — только id, суммы, токены, статусы и время, без персональных данных
-    pub data: WebhookEventPaymentFailedData,
-    /// id события — тот же при повторной доставке: по нему отбрасывайте повторы (evt_…)
-    pub id: String,
-    /// Вид события
-    #[serde(rename = "type")]
-    pub type_: String,
-    /// Организация (ws_…)
-    pub workspace_id: String,
-}
-
-impl Default for WebhookEventPaymentFailed {
-    fn default() -> Self {
-        Self {
-            company_id: Default::default(),
-            created_at: Default::default(),
-            data: Default::default(),
-            id: Default::default(),
-            type_: "payment.failed".to_owned(),
-            workspace_id: Default::default(),
-        }
-    }
-}
-
-/// Данные события — только id, суммы, токены, статусы и время, без персональных данных
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct WebhookEventPaymentFailedData {
-    /// Сумма, в тиынах (1 ₸ = 100 тиын)
-    pub amount_tiyn: i64,
-    /// Валюта (KZT)
-    pub currency: String,
-    /// Номер счёта Tungo
-    pub invoice_number: Option<String>,
-    /// id платежа (pay_…)
-    pub payment_id: String,
-    /// За что: subscription — подписка, extra_usage — пополнение баланса чата, platform_topup — пополнение баланса платформы, onboarding — подключение компании
-    pub purpose: String,
-    /// НДС в сумме, в тиынах (1 ₸ = 100 тиын)
-    pub vat_tiyn: Option<i64>,
-}
-
-/// Оплата Tungo картой прошла (подписка, пополнение, подключение компании). Суммы — в тиынах.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct WebhookEventPaymentSucceeded {
-    /// Компания; null — событие организации (например, оплата) (co_…)
-    pub company_id: Option<String>,
-    /// Когда событие случилось
-    pub created_at: String,
-    /// Данные события — только id, суммы, токены, статусы и время, без персональных данных
-    pub data: WebhookEventPaymentSucceededData,
-    /// id события — тот же при повторной доставке: по нему отбрасывайте повторы (evt_…)
-    pub id: String,
-    /// Вид события
-    #[serde(rename = "type")]
-    pub type_: String,
-    /// Организация (ws_…)
-    pub workspace_id: String,
-}
-
-impl Default for WebhookEventPaymentSucceeded {
-    fn default() -> Self {
-        Self {
-            company_id: Default::default(),
-            created_at: Default::default(),
-            data: Default::default(),
-            id: Default::default(),
-            type_: "payment.succeeded".to_owned(),
-            workspace_id: Default::default(),
-        }
-    }
-}
-
-/// Данные события — только id, суммы, токены, статусы и время, без персональных данных
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct WebhookEventPaymentSucceededData {
-    /// Сумма, в тиынах (1 ₸ = 100 тиын)
-    pub amount_tiyn: i64,
-    /// Валюта (KZT)
-    pub currency: String,
-    /// Номер счёта Tungo
-    pub invoice_number: Option<String>,
-    /// id платежа (pay_…)
-    pub payment_id: String,
-    /// За что: subscription — подписка, extra_usage — пополнение баланса чата, platform_topup — пополнение баланса платформы, onboarding — подключение компании
-    pub purpose: String,
-    /// НДС в сумме, в тиынах (1 ₸ = 100 тиын)
-    pub vat_tiyn: Option<i64>,
-}
-
 /// Пробное событие (POST …/endpoints/{id}/test): проверить, что адрес принимает вебхуки и подпись сходится. Приходит только на этот адрес, в счётчик месяца не идёт. data всегда пуст, company_id — null.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -10872,7 +9019,7 @@ pub struct WebhookEventPlatformBalanceExhaustedData {
     pub threshold_tiyn: i64,
 }
 
-/// Баланс платформы для разработчиков этим списанием опустился ниже порога (настройка платформы platform.billing). Пополнить — POST /v1/workspaces/{ws}/platform/purchases.
+/// Баланс платформы для разработчиков этим списанием опустился ниже порога (настройка платформы platform.billing). Пополняет владелец или админ организации в кабинете (раздел «Платформа»); остаток — GET /v1/workspaces/{ws}/platform/balance.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct WebhookEventPlatformBalanceLow {
@@ -11247,20 +9394,6 @@ impl std::fmt::Debug for WebhookSecretRotated {
     }
 }
 
-/// Счётчик событий вебхуков за текущий месяц.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct WebhookUsage {
-    /// Месяц (по Алматы), ГГГГ-ММ
-    pub month: String,
-    /// Бесплатных событий в месяц; null — без предела
-    pub monthly_free_messages: Option<i64>,
-    /// Сколько событий НЕ отправлено: сверх бесплатного числа тарифа. Больше 0 — часть событий потеряна, сверяйтесь через API
-    pub over_limit: i64,
-    /// Сколько событий отправлено за месяц
-    pub sent: i64,
-}
-
 /// Тариф организации сейчас: оплаченная подписка, иначе тариф по умолчанию (бесплатный)
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -11369,56 +9502,8 @@ impl CursorPage for FeedPage {
     }
 }
 
-impl CursorPage for GetWorkspacePlatformAuditResponse {
-    type Item = AuditEntry;
-
-    fn items(&self) -> &[Self::Item] {
-        &self.data
-    }
-
-    fn into_items(self) -> Vec<Self::Item> {
-        self.data
-    }
-
-    fn next_cursor(&self) -> Option<&str> {
-        self.next_cursor.as_deref()
-    }
-}
-
-impl CursorPage for GetWorkspacePlatformLedgerResponse {
-    type Item = PlatformLedgerEntry;
-
-    fn items(&self) -> &[Self::Item] {
-        &self.data
-    }
-
-    fn into_items(self) -> Vec<Self::Item> {
-        self.data
-    }
-
-    fn next_cursor(&self) -> Option<&str> {
-        self.next_cursor.as_deref()
-    }
-}
-
 impl CursorPage for ListCompanyAutomationsRunsResponse {
     type Item = AutomationRun;
-
-    fn items(&self) -> &[Self::Item] {
-        &self.data
-    }
-
-    fn into_items(self) -> Vec<Self::Item> {
-        self.data
-    }
-
-    fn next_cursor(&self) -> Option<&str> {
-        self.next_cursor.as_deref()
-    }
-}
-
-impl CursorPage for ListWorkspacePlatformRequestsResponse {
-    type Item = PlatformRequest;
 
     fn items(&self) -> &[Self::Item] {
         &self.data
@@ -11543,8 +9628,6 @@ pub const WEBHOOK_EVENT_TYPES: &[&str] = &[
     "chat.turn.completed",
     "esf.incoming.received",
     "onec.connection.changed",
-    "payment.failed",
-    "payment.succeeded",
     "ping",
     "platform.balance_exhausted",
     "platform.balance_low",

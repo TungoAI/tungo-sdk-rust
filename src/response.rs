@@ -5,6 +5,7 @@ use std::ops::{Deref, DerefMut};
 use reqwest::header::HeaderMap;
 use serde::de::DeserializeOwned;
 
+use crate::download::{filename_from_content_disposition, DownloadedFile};
 use crate::error::{Error, Result};
 
 /// The rate-limit state reported by one response (`x-ratelimit-*` headers).
@@ -187,6 +188,21 @@ impl RawResponse {
     /// operations whose answer depends on the status code).
     pub fn json_as<T: DeserializeOwned, U>(self, wrap: impl FnOnce(T) -> U) -> Result<Response<U>> {
         self.json::<T>().map(|response| response.map(wrap))
+    }
+
+    /// Takes the body as a downloaded file, with the file name of the
+    /// `Content-Disposition` header and the `Content-Type`.
+    pub fn download(self) -> Response<DownloadedFile> {
+        // A raw UTF-8 name is not visible ASCII, so `header` would drop it.
+        let disposition = self
+            .meta
+            .headers()
+            .get("content-disposition")
+            .and_then(|value| std::str::from_utf8(value.as_bytes()).ok());
+        let filename = filename_from_content_disposition(disposition);
+        let content_type = self.meta.header("content-type").map(str::to_owned);
+        let file = DownloadedFile::new(self.body, filename, content_type);
+        Response::new(file, self.meta)
     }
 
     /// Discards the body (for operations that answer without content).
