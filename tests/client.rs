@@ -838,7 +838,10 @@ async fn an_upload_part_sends_the_bytes_as_octet_stream_also_on_a_retry() {
     assert_eq!(mock.count(), 2, "a 503 on a PUT is retried");
     for request in mock.requests() {
         assert_eq!(request.method, "PUT");
-        assert_eq!(request.target, "/v1/companies/co_1/chat/uploads/upl_1/parts/0");
+        assert_eq!(
+            request.target,
+            "/v1/companies/co_1/chat/uploads/upl_1/parts/0"
+        );
         assert_eq!(request.body, part, "the bytes are sent untouched");
         assert_eq!(
             request.header("content-type"),
