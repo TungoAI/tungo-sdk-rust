@@ -1092,13 +1092,19 @@ impl Chat<'_> {
     /// Доступно по ключу API.
     ///
     /// Required permission: `chat.use`.
-    pub async fn put_upload_part(self, upload: &str, n: &str) -> Result<Response<ChatUploadPart>> {
+    pub async fn put_upload_part(
+        self,
+        upload: &str,
+        n: &str,
+        body: &[u8],
+    ) -> Result<Response<ChatUploadPart>> {
         let mut request = Request::new(
             Method::PUT,
             "/v1/companies/{co}/chat/uploads/{upload}/parts/{n}",
         );
         request.path_param("upload", upload)?;
         request.path_param("n", n)?;
+        request.bytes(body, "application/octet-stream");
         self.client.execute(request).await
     }
 
@@ -1451,7 +1457,7 @@ impl Proposals<'_> {
     ///
     /// `POST /v1/companies/{co}/proposals/approve-batch`
     ///
-    /// Цикл по одиночным одобрениям: право, политика и журнал — на каждое предложение; один отказ пачку не валит. Либо ids, либо batch_id (задание пачки). Больше 2000 — 413, ничего не одобрено. Задание ещё идёт — 409. Больше 50 предложений (или async: true) — 202 и задание вида approve_batch. Ошибки — единым видом с полем error.code (ApproveError): 400 onec_rejected (1С отклонила документ), 403 missing_permission / onec_read_only / policy_blocked / key_write_limit, 404 proposal_not_found, 409 wrong_status / payload_changed / job_running / onec_conflict (объект в 1С занят или такой документ уже есть) / onec_not_found, 422 has_blockers (error.blockers), 503 onec_unavailable / onec_failed (документ не записан, повторите позже) / write_unknown (1С не ответила на запись: неизвестно, создан ли документ; error.marker — метка для поиска в 1С, повтор безопасен — сначала найдёт документ по метке; повтор раньше чем через 2 минуты после обрыва в 1С не пишет и отвечает тем же кодом с error.retry_after и Retry-After — сколько секунд ждать). В ошибке записи есть error.status и error.document: «записан черновиком, но не проведён» видно без карточки, повтор «Записать» проведёт тот же документ.
+    /// Цикл по одиночным одобрениям: право, политика и журнал — на каждое предложение; один отказ пачку не валит. Либо ids, либо batch_id (задание пачки). Больше 2000 — 413, ничего не одобрено. Задание ещё идёт — 409. Больше 50 предложений (или async: true) — 202 и задание вида approve_batch. Ошибки — единым видом с полем error.code (ApproveError): 400 onec_rejected (1С отклонила документ), 403 missing_permission / onec_read_only / policy_blocked / key_write_limit, 404 proposal_not_found, 409 wrong_status / payload_changed / job_running / onec_conflict (объект в 1С занят или изменён — повторить позже) / onec_not_found, 422 has_blockers (error.blockers), 503 onec_unavailable / onec_failed (документ не записан, повторите позже) / write_unknown (1С не ответила на запись: неизвестно, создан ли документ; error.marker — метка для поиска в 1С, повтор безопасен — сначала найдёт документ по метке; повтор раньше чем через 2 минуты после обрыва в 1С не пишет и отвечает тем же кодом с error.retry_after и Retry-After — сколько секунд ждать). В ошибке записи есть error.status и error.document: «записан черновиком, но не проведён» видно без карточки, повтор «Записать» проведёт тот же документ.
     ///
     /// Idempotency-Key: повтор с тем же ключом и тем же телом отдаёт прежний ответ (статус и тело) с заголовком Idempotent-Replayed: true и ничего не делает второй раз; тот же ключ с другим адресом или телом — 422 (error.code = idempotency_key_reused); первый запрос с этим ключом ещё идёт — 409 (error.code = idempotency_in_progress). Запоминается только удачный ответ (2xx): после отказа повтор с тем же ключом выполнится заново. Ключ живёт сутки (настройка idempotency.keys), область — организация и тот, кто прислал (ключ API или человек).
     ///
@@ -1497,7 +1503,7 @@ impl Proposals<'_> {
     ///
     /// `POST /v1/companies/{co}/proposals/{id}/approve`
     ///
-    /// Ключ повтора — заголовок Idempotency-Key или поле idempotency_key. Тело не обязательно; непустое не-JSON тело — 400 (error.code = invalid_json). Ошибки — единым видом с полем error.code (ApproveError): 400 onec_rejected (1С отклонила документ), 403 missing_permission / onec_read_only / policy_blocked / key_write_limit, 404 proposal_not_found, 409 wrong_status / payload_changed / job_running / onec_conflict (объект в 1С занят или такой документ уже есть) / onec_not_found, 422 has_blockers (error.blockers), 503 onec_unavailable / onec_failed (документ не записан, повторите позже) / write_unknown (1С не ответила на запись: неизвестно, создан ли документ; error.marker — метка для поиска в 1С, повтор безопасен — сначала найдёт документ по метке; повтор раньше чем через 2 минуты после обрыва в 1С не пишет и отвечает тем же кодом с error.retry_after и Retry-After — сколько секунд ждать). В ошибке записи есть error.status и error.document: «записан черновиком, но не проведён» видно без карточки, повтор «Записать» проведёт тот же документ.
+    /// Ключ повтора — заголовок Idempotency-Key или поле idempotency_key. Тело не обязательно; непустое не-JSON тело — 400 (error.code = invalid_json). Ошибки — единым видом с полем error.code (ApproveError): 400 onec_rejected (1С отклонила документ), 403 missing_permission / onec_read_only / policy_blocked / key_write_limit, 404 proposal_not_found, 409 wrong_status / payload_changed / job_running / onec_conflict (объект в 1С занят или изменён — повторить позже) / onec_not_found, 422 has_blockers (error.blockers), 503 onec_unavailable / onec_failed (документ не записан, повторите позже) / write_unknown (1С не ответила на запись: неизвестно, создан ли документ; error.marker — метка для поиска в 1С, повтор безопасен — сначала найдёт документ по метке; повтор раньше чем через 2 минуты после обрыва в 1С не пишет и отвечает тем же кодом с error.retry_after и Retry-After — сколько секунд ждать). В ошибке записи есть error.status и error.document: «записан черновиком, но не проведён» видно без карточки, повтор «Записать» проведёт тот же документ.
     ///
     /// Idempotency-Key: повтор с тем же ключом и тем же телом отдаёт прежний ответ (статус и тело) с заголовком Idempotent-Replayed: true и ничего не делает второй раз; тот же ключ с другим адресом или телом — 422 (error.code = idempotency_key_reused); первый запрос с этим ключом ещё идёт — 409 (error.code = idempotency_in_progress). Запоминается только удачный ответ (2xx): после отказа повтор с тем же ключом выполнится заново. Ключ живёт сутки (настройка idempotency.keys), область — организация и тот, кто прислал (ключ API или человек).
     ///

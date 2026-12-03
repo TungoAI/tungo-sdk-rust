@@ -9,6 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-04
+
+Fixes the upload of chat archives in parts; the models follow the platform contract of the backend in production.
+
+### Migration
+
+- `chat.put_upload_part`: pass the bytes of the part right after the part number (TypeScript `Uint8Array`, Python `data: bytes`, Go `[]byte`, Rust `&[u8]`, PHP a binary `string`, Ruby a binary `String` as `data`, Java `byte[]`, Kotlin `ByteArray`, Swift `Data`, .NET `ReadOnlyMemory<byte>`).
+
+### Added
+
+- `ProposalHeader`: `row_parties` (`ProposalRowParty`: the parties of the table rows other than goods and services, such as the accountable persons of a payment order or the suppliers of an advance report, with `kind` `ProposalRowPartyKind`), `print_name` (the name printed in a cash order) and `identity_document` (the identity document of the recipient of an outgoing cash order).
+- `ProposalParty.kind` (`ProposalPartyKind`: `counterparty` or `individual`; absent for the own organisation).
+- `ChatDialogRating.reason`: the key of the reason of a rating from 1 to 3; null when not given.
+- `OneCStatus`: `connector` (`OneCStatusConnector`), `extension_logins` (`OneCStatusExtensionLoginItem`) and `fallback_ready`. The API fills them only for sessions of the Tungo cabinet; with an API key they are absent.
+
+### Changed
+
+- The timeout of the client (`TungoBuilder::timeout`) no longer cuts a non-streaming chat turn (`chat.create`, `chat.answer`, `ask`): the turn has its own timeout, `TungoBuilder::chat_timeout`, 600 s by default, as in the TypeScript SDK. Before, a client with a short timeout cut a turn that took longer, retried it with the same `Idempotency-Key`, got 409 `idempotency_in_progress` and failed, while the turn went on and was charged. A timeout given to one call still bounds a chat turn.
+
+### Fixed
+
+- `chat.put_upload_part` (`PUT …/chat/uploads/{upload}/parts/{n}`) now sends the bytes of the part: the method takes them as a required argument and sends them as they are, with `Content-Type: application/octet-stream`, also on a retry. Before, it sent an empty body, which the API refuses with 400 `upload_part_invalid`, so an archive could not be uploaded with the SDKs. The new argument changes the signature of this one method; a call without the bytes never worked.
+
 ## [2.0.0] - 2026-11-28
 
 The public surface is now exactly what an integration's code needs, generated from the platform contract of the backend in production. 1.0.0 shipped cabinet features by mistake: the organisation's money reports and audit log, screen helpers of the cabinet chat and the download list. They are removed here, and the API no longer serves them to an API key at all (they stay in the Tungo cabinet). This is an exception to the rule of at most one major release per six months, decided by the product owner: 1.0.0 had no users (no request was ever made with an API key). From 2.0.0 on, minor and patch releases are again backwards compatible and only add.
@@ -152,7 +175,8 @@ First production-ready release. It contains breaking changes compared with 0.1.0
 
 Initial preview. Not suitable for production use.
 
-[Unreleased]: https://github.com/TungoAI/tungo-sdk-rust/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/TungoAI/tungo-sdk-rust/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/TungoAI/tungo-sdk-rust/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/TungoAI/tungo-sdk-rust/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/TungoAI/tungo-sdk-rust/compare/v0.3.0...v1.0.0
 [0.3.0]: https://github.com/TungoAI/tungo-sdk-rust/compare/v0.2.0...v0.3.0

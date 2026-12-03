@@ -304,8 +304,9 @@ impl Request {
         self
     }
 
-    /// Marks a long-running operation (a non-streaming chat turn): its
-    /// default timeout is 600 s instead of 60 s.
+    /// Marks a long-running operation (a non-streaming chat turn): it uses
+    /// the chat timeout of the client (600 s by default) instead of the
+    /// timeout of ordinary calls.
     pub fn long_running(&mut self) -> &mut Self {
         self.long_running = true;
         self

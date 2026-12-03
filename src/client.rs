@@ -74,6 +74,7 @@ struct Inner {
     company_id: Option<String>,
     workspace_id: Option<String>,
     timeout: Option<Duration>,
+    chat_timeout: Option<Duration>,
     max_retries: u32,
     default_headers: HeaderMap,
     stream_idle_timeout: Duration,
@@ -89,6 +90,7 @@ impl fmt::Debug for Tungo {
             .field("company_id", &self.inner.company_id)
             .field("workspace_id", &self.inner.workspace_id)
             .field("timeout", &self.inner.timeout)
+            .field("chat_timeout", &self.inner.chat_timeout)
             .field("max_retries", &self.inner.max_retries)
             .finish_non_exhaustive()
     }
@@ -108,6 +110,7 @@ pub struct TungoBuilder {
     company_id: Option<String>,
     workspace_id: Option<String>,
     timeout: Option<Duration>,
+    chat_timeout: Option<Duration>,
     connect_timeout: Option<Duration>,
     stream_idle_timeout: Option<Duration>,
     max_retries: Option<u32>,
@@ -160,10 +163,20 @@ impl TungoBuilder {
         self
     }
 
-    /// Sets the total time allowed for one attempt of any call. Without it
-    /// the timeout is 60 s, and 600 s for non-streaming chat turns.
+    /// Sets the total time allowed for one attempt of an ordinary call
+    /// (60 s by default). It does not apply to non-streaming chat turns,
+    /// which have [`TungoBuilder::chat_timeout`].
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout);
+        self
+    }
+
+    /// Sets the total time allowed for one attempt of a non-streaming chat
+    /// turn (`chat().create`, `chat().answer`, `ask`), which waits for the
+    /// whole answer (600 s by default). Keep it longer than a turn may take:
+    /// a cut turn goes on and is charged on the server.
+    pub fn chat_timeout(mut self, timeout: Duration) -> Self {
+        self.chat_timeout = Some(timeout);
         self
     }
 
@@ -320,6 +333,7 @@ impl TungoBuilder {
                 company_id: self.company_id.filter(|id| !id.is_empty()),
                 workspace_id: self.workspace_id.filter(|id| !id.is_empty()),
                 timeout: self.timeout,
+                chat_timeout: self.chat_timeout,
                 max_retries: self.max_retries.unwrap_or(retry::DEFAULT_MAX_RETRIES),
                 default_headers,
                 stream_idle_timeout: self
@@ -577,10 +591,11 @@ impl Tungo {
             ));
         }
 
-        let default_timeout = if request.long_running {
-            DEFAULT_LONG_TIMEOUT
+        // The client's timeout is for ordinary calls: a chat turn has its own.
+        let client_timeout = if request.long_running {
+            inner.chat_timeout.unwrap_or(DEFAULT_LONG_TIMEOUT)
         } else {
-            DEFAULT_TIMEOUT
+            inner.timeout.unwrap_or(DEFAULT_TIMEOUT)
         };
         Ok(Prepared {
             has_key: explicit || key.is_some(),
@@ -588,7 +603,7 @@ impl Tungo {
             url,
             headers,
             body: request.body,
-            timeout: options.timeout.or(inner.timeout).unwrap_or(default_timeout),
+            timeout: options.timeout.unwrap_or(client_timeout),
             idle_timeout: options
                 .stream_idle_timeout
                 .unwrap_or(inner.stream_idle_timeout),

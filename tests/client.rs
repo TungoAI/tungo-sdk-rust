@@ -814,6 +814,39 @@ async fn a_download_is_retried_after_a_503() {
     assert_eq!(mock.count(), 2);
 }
 
+// ----------------------------------------------------------------- uploads
+
+const UPLOAD_PART: &str =
+    r#"{"upload_id":"upl_1","part":0,"received_parts":1,"parts":2,"complete":false}"#;
+
+#[tokio::test]
+async fn an_upload_part_sends_the_bytes_as_octet_stream_also_on_a_retry() {
+    let mock = Mock::start(|_, index| match index {
+        0 => Reply::error(503, "unavailable_error", "busy", "busy")
+            .with_header("retry-after-ms", "10"),
+        _ => Reply::json(200, UPLOAD_PART),
+    })
+    .await;
+    let part: Vec<u8> = vec![0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0x7f];
+    let accepted = mock
+        .client()
+        .chat()
+        .put_upload_part("upl_1", "0", &part)
+        .await
+        .expect("part");
+    assert_eq!(accepted.upload_id, "upl_1");
+    assert_eq!(mock.count(), 2, "a 503 on a PUT is retried");
+    for request in mock.requests() {
+        assert_eq!(request.method, "PUT");
+        assert_eq!(request.target, "/v1/companies/co_1/chat/uploads/upl_1/parts/0");
+        assert_eq!(request.body, part, "the bytes are sent untouched");
+        assert_eq!(
+            request.header("content-type"),
+            Some("application/octet-stream")
+        );
+    }
+}
+
 // ----------------------------------------------------------------- retries
 
 #[tokio::test]
@@ -1347,6 +1380,59 @@ async fn the_timeout_covers_the_body_too() {
     let error = scoped.companies().get().await.expect_err("timeout");
     assert!(error.is_timeout(), "{error:?}");
     assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+// A client timeout meant for ordinary calls must not cut a chat turn: the
+// retry would get 409 idempotency_in_progress while the turn goes on and is
+// charged.
+#[tokio::test]
+async fn the_client_timeout_does_not_cut_a_chat_turn() {
+    let mock = Mock::start(|_, _| Reply::Stream {
+        status: 200,
+        headers: vec![("content-type".into(), "application/json".into())],
+        chunks: vec![(500, TURN.as_bytes().to_vec())],
+    })
+    .await;
+    let client = mock
+        .builder()
+        .timeout(Duration::from_millis(100))
+        .build()
+        .expect("client");
+    let turn = client.chat().create(&message("q")).await.expect("turn");
+    assert_eq!(turn.answer, "НДС — 5 400 ₸.");
+    assert_eq!(mock.count(), 1);
+    // The same client still cuts an ordinary call.
+    let error = client
+        .with_options(RequestOptions::new().max_retries(0))
+        .companies()
+        .get()
+        .await
+        .expect_err("timeout");
+    assert!(error.is_timeout(), "{error:?}");
+
+    // A timeout of the request, or the chat timeout of the client, bounds a
+    // chat turn.
+    let hang = Mock::start(|_, _| Reply::Hang).await;
+    let client = hang.builder().max_retries(0).build().expect("client");
+    let scoped = client.with_options(RequestOptions::new().timeout(Duration::from_millis(100)));
+    let error = scoped
+        .chat()
+        .create(&message("q"))
+        .await
+        .expect_err("timeout");
+    assert!(error.is_timeout(), "{error:?}");
+    let client = hang
+        .builder()
+        .max_retries(0)
+        .chat_timeout(Duration::from_millis(100))
+        .build()
+        .expect("client");
+    let error = client
+        .chat()
+        .create(&message("q"))
+        .await
+        .expect_err("timeout");
+    assert!(error.is_timeout(), "{error:?}");
 }
 
 #[tokio::test]
